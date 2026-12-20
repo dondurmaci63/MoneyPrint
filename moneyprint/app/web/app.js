@@ -1,0 +1,376 @@
+"use strict";
+
+// ---------- yardımcılar ----------
+const $ = (s, r = document) => r.querySelector(s);
+const $$ = (s, r = document) => Array.from(r.querySelectorAll(s));
+const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const safeUrl = (u) => (/^https:\/\//i.test(u || "") ? u : "");
+const nf = (v, d = 2) => (v == null || isNaN(v) ? "—" : Number(v).toLocaleString("tr-TR", { minimumFractionDigits: d, maximumFractionDigits: d }));
+const money = (v) => `${nf(v)} ₺`;
+const pct = (v) => (v == null ? "—" : `${v >= 0 ? "+" : ""}${nf(v)}%`);
+const cls = (v) => (v > 0 ? "pos" : v < 0 ? "neg" : "");
+const smart = (v) => { const a = Math.abs(v); return nf(v, a >= 1000 ? 2 : a >= 1 ? 4 : 6); };
+const ts = (t) => { if (!t) return ""; const ms = t > 1e12 ? t : t * 1000; return new Date(ms).toLocaleString("tr-TR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }); };
+const ago = (t) => { const s = Date.now() / 1000 - t; if (s < 3600) return `${Math.max(1, Math.round(s / 60))} dk önce`; if (s < 86400) return `${Math.round(s / 3600)} sa önce`; return `${Math.round(s / 86400)} gün önce`; };
+const MARKET = { crypto: "Kripto", stock: "Borsa", both: "Kripto + Borsa" };
+const KIND = { web: "İnternet", youtube: "YouTube", telegram: "Telegram" };
+
+let api = null;
+let state = null;
+let settings = null;
+let view = "dashboard";
+
+async function call(name, ...args) {
+  const res = await api[name](...args);
+  if (!res || !res.ok) throw new Error((res && res.error) || "Bilinmeyen hata");
+  return res.data;
+}
+
+function toast(msg, err = false) {
+  const t = $("#toast");
+  t.textContent = msg;
+  t.className = "toast" + (err ? " err" : "");
+  clearTimeout(toast._t);
+  toast._t = setTimeout(() => t.classList.add("hidden"), 4200);
+}
+
+// ---------- gezinme ----------
+const TITLES = { dashboard: "Panel", trades: "İşlemler", signals: "Midas sinyalleri", news: "Haberler", brain: "Akıllı ayar", settings: "Ayarlar", logs: "Kayıtlar" };
+function show(v) {
+  view = v;
+  $$(".nav-item").forEach((b) => b.classList.toggle("active", b.dataset.view === v));
+  $$(".view").forEach((s) => s.classList.toggle("hidden", s.id !== `view-${v}`));
+  $("#viewTitle").textContent = TITLES[v];
+  if (v === "settings") loadSettings();
+  render();
+}
+
+// ---------- grafik ----------
+function drawLine(canvas, series, opts = {}) {
+  const dpr = window.devicePixelRatio || 1;
+  const w = canvas.clientWidth, h = canvas.clientHeight;
+  if (!w || !h) return false;
+  canvas.width = w * dpr; canvas.height = h * dpr;
+  const g = canvas.getContext("2d");
+  g.scale(dpr, dpr);
+  g.clearRect(0, 0, w, h);
+  if (!series || series.length < 2) return false;
+  const pad = opts.pad ?? { l: 8, r: 8, t: opts.axis ? 18 : 10, b: opts.axis ? 8 : 6 };
+  const vals = series.map((p) => p[1]);
+  let min = Math.min(...vals), max = Math.max(...vals);
+  if (min === max) { min -= 1; max += 1; }
+  const x = (i) => pad.l + (i / (series.length - 1)) * (w - pad.l - pad.r);
+  const y = (v) => pad.t + (1 - (v - min) / (max - min)) * (h - pad.t - pad.b);
+  const up = vals[vals.length - 1] >= vals[0];
+  const color = opts.color || (up ? "#22c55e" : "#ef4444");
+  if (opts.axis) {
+    g.strokeStyle = "rgba(133,146,176,.15)"; g.lineWidth = 1;
+    g.fillStyle = "#8592b0"; g.font = "11px Segoe UI, sans-serif";
+    for (let k = 0; k <= 3; k++) {
+      const v = min + (k / 3) * (max - min), yy = y(v);
+      g.beginPath(); g.moveTo(pad.l, yy); g.lineTo(w - pad.r, yy); g.stroke();
+      g.fillText(nf(v, 0), pad.l + 2, yy - 3);
+    }
+  }
+  const grad = g.createLinearGradient(0, pad.t, 0, h);
+  grad.addColorStop(0, up ? "rgba(34,197,94,.28)" : "rgba(239,68,68,.25)");
+  grad.addColorStop(1, "rgba(0,0,0,0)");
+  g.beginPath();
+  series.forEach((p, i) => (i ? g.lineTo(x(i), y(p[1])) : g.moveTo(x(i), y(p[1]))));
+  g.strokeStyle = color; g.lineWidth = opts.width || 2; g.lineJoin = "round"; g.stroke();
+  g.lineTo(x(series.length - 1), h - pad.b); g.lineTo(x(0), h - pad.b); g.closePath();
+  g.fillStyle = grad; g.fill();
+  return true;
+}
+
+// ---------- çizim ----------
+function totals() {
+  const ms = Object.values(state.markets || {});
+  const sum = (k) => ms.reduce((a, m) => a + (m[k] || 0), 0);
+  const eq = sum("equity"), budget = sum("budget");
+  return { eq, budget, pnl: eq - budget, pnlPct: budget ? (eq / budget - 1) * 100 : 0, reserved: sum("reserved") };
+}
+
+function renderHeader() {
+  const on = state.running;
+  $("#statusDot").classList.toggle("on", on);
+  $("#statusText").textContent = on ? "Çalışıyor" : "Durdu";
+  const b = $("#toggleBtn");
+  b.textContent = on ? "■ Durdur" : "▶ Başlat";
+  b.className = "btn " + (on ? "btn-red" : "btn-green");
+  const live = state.mode === "live" && state.market !== "stock";
+  const mb = $("#modeBadge");
+  mb.textContent = live ? "CANLI" : "PAPER";
+  mb.classList.toggle("live", live);
+  $("#marketBadge").textContent = MARKET[state.market] || state.market;
+}
+
+function renderDashboard() {
+  const t = totals();
+  const has = Object.keys(state.markets || {}).length > 0;
+  $("#kEquity").textContent = has ? money(t.eq) : "—";
+  $("#kBudget").textContent = has ? `bütçe ${money(t.budget)}` : "botu başlat";
+  $("#kPnl").textContent = has ? money(t.pnl) : "—";
+  $("#kPnl").className = "kpi-value " + cls(t.pnl);
+  $("#kPnlPct").textContent = has ? pct(t.pnlPct) : "";
+  $("#kReserved").textContent = has ? money(t.reserved) : "—";
+  $("#kWin").textContent = state.stats.closed ? `%${nf(state.stats.win_rate, 0)}` : "—";
+  $("#kClosed").textContent = `${state.stats.closed} kapanan işlem`;
+
+  // portföy grafiği: pazarların değerlerini zamana göre topla
+  const byTs = new Map();
+  (state.equity || []).forEach((r) => byTs.set(r.ts, (byTs.get(r.ts) || 0) + r.value));
+  const series = Array.from(byTs.entries()).sort((a, b) => a[0] - b[0]);
+  $("#equityChart").classList.remove("hidden");
+  const drawn = drawLine($("#equityChart"), series, { axis: true });
+  $("#equityEmpty").classList.toggle("hidden", drawn);
+  $("#equityChart").classList.toggle("hidden", !drawn);
+
+  // izleme listesi
+  const wl = $("#watchlist");
+  const rows = [];
+  for (const m of Object.values(state.markets || {})) {
+    for (const [sym, p] of Object.entries(m.prices || {})) {
+      const s = state.sentiments[sym] ?? 0;
+      const sc = s > 0.1 ? "p" : s < -0.1 ? "n" : "z";
+      const label = s > 0.1 ? "olumlu" : s < -0.1 ? "olumsuz" : "nötr";
+      rows.push(`<div class="wl-row">
+        <div><div class="wl-sym">${esc(sym)}</div><div class="wl-sub">${m.market === "crypto" ? "Kripto" : "BIST"}</div></div>
+        <canvas class="spark" data-sym="${esc(sym)}" data-m="${esc(m.market)}" height="30"></canvas>
+        <div class="wl-price">${smart(p.price)}<div class="wl-sub ${cls(p.change24)}">${pct(p.change24)}</div></div>
+        <div class="senti ${sc}" title="haber skoru ${nf(s)}">${label}</div></div>`);
+    }
+  }
+  wl.innerHTML = rows.join("") || `<div class="empty">Bot başlayınca fiyatlar burada görünecek.</div>`;
+  $$(".spark", wl).forEach((c) => {
+    const p = state.markets[c.dataset.m].prices[c.dataset.sym];
+    drawLine(c, (p.chart || []).map((v, i) => [i, v]), { pad: { l: 2, r: 2, t: 4, b: 4 }, width: 1.5 });
+  });
+
+  // açık pozisyonlar
+  const pos = [];
+  for (const m of Object.values(state.markets || {})) for (const p of m.positions) pos.push({ ...p, market: m.market });
+  $("#posTable tbody").innerHTML = pos.map((p) => `<tr>
+    <td><b>${esc(p.symbol)}</b></td><td>${p.market === "crypto" ? "Kripto" : "BIST"}</td>
+    <td>${nf(p.qty, 6)}</td><td>${smart(p.entry)}</td><td>${smart(p.price)}</td>
+    <td>${smart(p.stop)}</td><td>${smart(p.target)}</td>
+    <td class="${cls(p.pnl)}">${money(p.pnl)} <span class="small">(${pct(p.pnl_pct)})</span></td></tr>`).join("");
+  $("#posTable").classList.toggle("hidden", !pos.length);
+  $("#posEmpty").classList.toggle("hidden", !!pos.length);
+  $("#posCount").textContent = pos.length ? `${pos.length} pozisyon` : "";
+
+  const halted = Object.values(state.markets || {}).filter((m) => m.halted);
+  const errs = Object.values(state.markets || {}).filter((m) => m.error);
+  if (halted.length) $("#posCount").textContent += " · günlük zarar limiti doldu, yarına kadar yeni işlem yok";
+  if (errs.length) $("#posCount").textContent += ` · veri hatası: ${errs.map((m) => m.error).join("; ")}`;
+
+  $("#miniTrades").innerHTML = state.trades.slice(0, 6).map(tradeLi).join("") || `<div class="empty">Henüz işlem yok.</div>`;
+  $("#miniNews").innerHTML = state.news.slice(0, 6).map(newsLi).join("") || `<div class="empty">Henüz haber yok.</div>`;
+}
+
+function tradeLi(t) {
+  const buy = t.side === "buy";
+  return `<div class="li"><div class="li-main"><div class="li-title"><span class="tag ${buy ? "buy" : "sell"}">${buy ? "AL" : "SAT"}</span> <b>${esc(t.symbol)}</b> @ ${smart(t.price)}</div>
+    <div class="li-sub">${ts(t.ts)} · ${esc(t.reason)}</div></div>
+    <div class="${cls(t.pnl)}">${buy ? "" : money(t.pnl)}</div></div>`;
+}
+
+function newsLi(n) {
+  const s = n.score, sc = s > 0.1 ? "p" : s < -0.1 ? "n" : "z";
+  const url = safeUrl(n.url);
+  const title = url ? `<a href="${esc(url)}" target="_blank" rel="noopener">${esc(n.title)}</a>` : esc(n.title);
+  const assets = (n.assets || "").split(",").filter((a) => a && !a.startsWith("#")).join(", ");
+  return `<div class="li"><div class="li-main"><div class="li-title">${title}</div>
+    <div class="li-sub">${esc(KIND[n.kind] || n.kind)} · ${esc(n.source)} · ${ago(n.published)}${assets ? " · " + esc(assets) : ""}</div></div>
+    <div class="senti ${sc}">${s > 0 ? "+" : ""}${nf(s)}</div></div>`;
+}
+
+function renderTrades() {
+  const rows = state.trades.map((t) => `<tr><td>${ts(t.ts)}</td><td>${t.market === "crypto" ? "Kripto" : "BIST"}</td>
+    <td>${t.mode === "live" ? "CANLI" : "paper"}</td><td><b>${esc(t.symbol)}</b></td>
+    <td><span class="tag ${t.side === "buy" ? "buy" : "sell"}">${t.side === "buy" ? "AL" : "SAT"}</span></td>
+    <td>${smart(t.price)}</td><td>${nf(t.qty, 6)}</td><td class="${cls(t.pnl)}">${t.side === "sell" ? money(t.pnl) : ""}</td><td>${esc(t.reason)}</td></tr>`);
+  $("#tradeTable tbody").innerHTML = rows.join("");
+  $("#tradeTable").classList.toggle("hidden", !rows.length);
+  $("#tradeEmpty").classList.toggle("hidden", !!rows.length);
+}
+
+function renderSignals() {
+  const rows = state.signals.map((s) => `<tr><td>${ts(s.ts)}</td><td><b>${esc(s.symbol)}</b></td>
+    <td><span class="tag ${s.action === "AL" ? "buy" : "sell"}">${esc(s.action)}</span></td>
+    <td>${smart(s.price)}</td><td>${s.stop ? smart(s.stop) : "—"}</td><td>${s.target ? smart(s.target) : "—"}</td><td>${esc(s.reason)}</td></tr>`);
+  $("#signalTable tbody").innerHTML = rows.join("");
+  $("#signalTable").classList.toggle("hidden", !rows.length);
+  $("#signalEmpty").classList.toggle("hidden", !!rows.length);
+}
+
+function renderNews() {
+  const f = $("#newsFilter").value;
+  const items = state.news.filter((n) => f === "all" || n.kind === f);
+  $("#newsList").innerHTML = items.map(newsLi).join("");
+  $("#newsEmpty").classList.toggle("hidden", !!items.length);
+  $("#newsErrors").innerHTML = (state.news_errors || []).map((e) => `<div>⚠ ${esc(e)}</div>`).join("");
+}
+
+const PARAM_LABELS = { ema_fast: "Hızlı EMA", ema_slow: "Yavaş EMA", ema_trend: "Trend EMA", rsi_max_entry: "RSI üst sınır", stop_atr: "Stop (ATR x)", take_profit_atr: "Kâr al (ATR x)" };
+function renderBrain() {
+  const box = [];
+  for (const m of Object.values(state.markets || {})) {
+    box.push(`<div class="param" style="grid-column:1/-1;background:none;padding:2px 0"><span>${esc(m.name)}</span></div>`);
+    for (const [k, v] of Object.entries(m.params)) box.push(`<div class="param"><b>${nf(v, Number.isInteger(v) ? 0 : 1)}</b><span>${PARAM_LABELS[k] || k}</span></div>`);
+  }
+  $("#paramBox").innerHTML = box.join("") || `<div class="empty">Bot başlayınca görünür.</div>`;
+  const o = state.optimizer;
+  $("#optBar").style.width = `${o.running ? o.progress : 0}%`;
+  $("#optMsg").textContent = o.running ? `Çalışıyor… ${o.message}` : `Son durum: ${o.message}`;
+  $("#optBtn").disabled = o.running;
+  const rows = state.optimizations.map((r) => `<tr><td>${ts(r.ts)}</td><td>${MARKET[r.market] || esc(r.market)}</td>
+    <td>${nf(r.train_score)}</td><td>${nf(r.test_score)}</td><td class="${cls(r.test_return)}">${pct(r.test_return)}</td>
+    <td>${r.adopted ? '<span class="tag buy">benimsendi</span>' : '<span class="muted">korundu</span>'} <span class="small muted">${esc(r.note)}</span></td></tr>`);
+  $("#optTable tbody").innerHTML = rows.join("");
+  $("#optTable").classList.toggle("hidden", !rows.length);
+  $("#optEmpty").classList.toggle("hidden", !!rows.length);
+}
+
+function renderLogs() {
+  $("#logList").innerHTML = state.logs.slice().reverse().map((l) => `<div class="log ${esc(l.level)}"><span class="lv">${esc(l.level)}</span> ${ts(l.ts)} — ${esc(l.msg)}</div>`).join("");
+}
+
+function render() {
+  if (!state) return;
+  renderHeader();
+  ({ dashboard: renderDashboard, trades: renderTrades, signals: renderSignals, news: renderNews, brain: renderBrain, logs: renderLogs }[view] || (() => {}))();
+}
+
+async function poll() {
+  try {
+    state = await call("state");
+    render();
+  } catch (e) {
+    console.error(e);
+  }
+}
+
+// ---------- ayarlar ----------
+function getPath(o, p) { return p.split(".").reduce((a, k) => (a == null ? a : a[k]), o); }
+function setPath(o, p, v) { const ks = p.split("."); let a = o; ks.slice(0, -1).forEach((k) => (a = a[k] = a[k] || {})); a[ks.at(-1)] = v; }
+
+function fillForm(s, secrets) {
+  const form = $("#settingsForm");
+  $$("#marketSeg button").forEach((b) => b.classList.toggle("on", b.dataset.v === s.market));
+  $$("[name]", form).forEach((el) => {
+    let v = getPath(s, el.name);
+    if (el.type === "checkbox") el.checked = !!v;
+    else if (Array.isArray(v)) el.value = el.tagName === "TEXTAREA" ? v.join("\n") : v.join(", ");
+    else if (el.hasAttribute("data-pct")) el.value = +(v * 100).toFixed(3);
+    else el.value = v ?? "";
+  });
+  $$("[data-secret]", form).forEach((el) => (el.value = secrets[el.dataset.secret] || ""));
+  $("#liveWarn").classList.toggle("hidden", s.mode !== "live");
+}
+
+async function loadSettings() {
+  try {
+    settings = await call("get_settings");
+    fillForm(settings.settings, settings.secrets);
+    $("#folderPath").textContent = settings.folder;
+  } catch (e) { toast(e.message, true); }
+}
+
+function readForm() {
+  const form = $("#settingsForm");
+  const s = JSON.parse(JSON.stringify(settings.settings));
+  s.market = ($("#marketSeg button.on") || {}).dataset?.v || s.market;
+  $$("[name]", form).forEach((el) => {
+    const cur = getPath(s, el.name);
+    let v;
+    if (el.type === "checkbox") v = el.checked;
+    else if (Array.isArray(cur)) v = el.value.split(el.tagName === "TEXTAREA" ? /\n+/ : /[,\n]+/).map((x) => x.trim()).filter(Boolean);
+    else if (el.type === "number") v = el.hasAttribute("data-pct") ? Number(el.value) / 100 : Number(el.value);
+    else v = el.value;
+    setPath(s, el.name, v);
+  });
+  const secrets = {};
+  $$("[data-secret]", form).forEach((el) => (secrets[el.dataset.secret] = el.value));
+  return { s, secrets };
+}
+
+// ---------- güncelleme ----------
+async function checkUpdate(manual = false) {
+  try {
+    const u = await call("check_update");
+    if (u.available) {
+      $("#updateBox").classList.remove("hidden");
+      $("#updateVer").textContent = `v${u.latest}`;
+      $("#updateBtn").dataset.url = u.url;
+    } else if (manual) toast(`En güncel sürümü kullanıyorsun (v${u.current}).`);
+  } catch (e) { if (manual) toast("Güncelleme denetlenemedi: " + e.message, true); }
+}
+
+async function installUpdate() {
+  const url = $("#updateBtn").dataset.url;
+  if (!url) return;
+  $("#updateBtn").disabled = true;
+  $("#updateProg").classList.remove("hidden");
+  try {
+    await call("install_update", url);
+    const t = setInterval(async () => {
+      const p = await call("update_status");
+      if (p.total) $("#updateBar").style.width = `${(p.done / p.total) * 100}%`;
+      if (p.error) { clearInterval(t); toast("Güncelleme başarısız: " + p.error, true); $("#updateBtn").disabled = false; }
+    }, 500);
+  } catch (e) { toast(e.message, true); $("#updateBtn").disabled = false; }
+}
+
+// ---------- olaylar ----------
+function bind() {
+  $$(".nav-item").forEach((b) => b.addEventListener("click", () => show(b.dataset.view)));
+  $("#toggleBtn").addEventListener("click", async () => {
+    const b = $("#toggleBtn");
+    b.disabled = true;
+    try { await call(state && state.running ? "stop" : "start"); await poll(); }
+    catch (e) { toast(e.message, true); }
+    finally { b.disabled = false; }
+  });
+  $$("#marketSeg button").forEach((b) => b.addEventListener("click", () => {
+    $$("#marketSeg button").forEach((x) => x.classList.toggle("on", x === b));
+  }));
+  $("[name=mode]").addEventListener("change", (e) => $("#liveWarn").classList.toggle("hidden", e.target.value !== "live"));
+  $("#settingsForm").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const { s, secrets } = readForm();
+    try { settings = await call("save_settings", s, secrets); fillForm(settings.settings, settings.secrets); toast("Ayarlar kaydedildi ✓"); poll(); }
+    catch (err) { toast(err.message, true); }
+  });
+  $("#resetBtn").addEventListener("click", () => { if (settings) fillForm({ ...settings.defaults }, settings.secrets); toast("Varsayılanlar yüklendi, kaydetmeyi unutma."); });
+  $("#newsFilter").addEventListener("change", renderNews);
+  $("#newsRefresh").addEventListener("click", async (e) => {
+    e.target.disabled = true;
+    try { const n = await call("refresh_news"); toast(`${n} yeni haber toplandı`); await poll(); }
+    catch (err) { toast(err.message, true); }
+    finally { e.target.disabled = false; }
+  });
+  $("#optBtn").addEventListener("click", async () => { try { await call("optimize"); toast("Optimizasyon başladı, birkaç dakika sürebilir."); poll(); } catch (e) { toast(e.message, true); } });
+  $("#tgTest").addEventListener("click", async () => { try { await call("test_telegram"); toast("Test mesajı gönderildi ✓"); } catch (e) { toast(e.message, true); } });
+  $("#openFolder").addEventListener("click", () => call("open_folder").catch((e) => toast(e.message, true)));
+  $("#chooseFolder").addEventListener("click", async () => {
+    try { const r = await call("choose_folder"); if (r.changed) { toast("Veri klasörü değişti ✓"); loadSettings(); poll(); } }
+    catch (e) { toast(e.message, true); }
+  });
+  $("#checkUpdate").addEventListener("click", () => checkUpdate(true));
+  $("#updateBtn").addEventListener("click", installUpdate);
+  window.addEventListener("resize", () => render());
+}
+
+async function init() {
+  api = window.pywebview.api;
+  bind();
+  try { const v = await call("version"); $("#version").textContent = `v${v.version}`; } catch (e) { /* yoksay */ }
+  await poll();
+  setInterval(poll, 3000);
+  checkUpdate(false);
+  setInterval(() => checkUpdate(false), 6 * 3600 * 1000);
+}
+
+if (window.pywebview && window.pywebview.api) init();
+else window.addEventListener("pywebviewready", init);

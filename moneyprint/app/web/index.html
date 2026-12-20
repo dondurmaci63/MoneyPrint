@@ -1,0 +1,285 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MoneyPrint</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div class="app">
+  <aside class="sidebar">
+    <div class="brand">
+      <img src="logo.svg" alt="" class="brand-logo">
+      <div>
+        <div class="brand-name">MoneyPrint</div>
+        <div class="brand-ver" id="version">v1.0.0</div>
+      </div>
+    </div>
+    <nav class="nav">
+      <button class="nav-item active" data-view="dashboard"><span class="ico">◧</span>Panel</button>
+      <button class="nav-item" data-view="trades"><span class="ico">⇄</span>İşlemler</button>
+      <button class="nav-item" data-view="signals"><span class="ico">◎</span>Midas sinyalleri</button>
+      <button class="nav-item" data-view="news"><span class="ico">✦</span>Haberler</button>
+      <button class="nav-item" data-view="brain"><span class="ico">⚙</span>Akıllı ayar</button>
+      <button class="nav-item" data-view="settings"><span class="ico">☰</span>Ayarlar</button>
+      <button class="nav-item" data-view="logs"><span class="ico">≡</span>Kayıtlar</button>
+    </nav>
+    <div class="sidebar-foot">
+      <div class="update-box hidden" id="updateBox">
+        <div class="update-title">Yeni sürüm: <b id="updateVer"></b></div>
+        <button class="btn btn-gold btn-sm" id="updateBtn">Tek tıkla güncelle</button>
+        <div class="update-prog hidden" id="updateProg"><div class="bar"><i id="updateBar"></i></div></div>
+      </div>
+      <button class="link-btn" id="checkUpdate">Güncellemeleri denetle</button>
+      <div class="disclaimer">Yatırım tavsiyesi değildir. Kazanç garantisi yoktur.</div>
+    </div>
+  </aside>
+
+  <main class="main">
+    <header class="topbar">
+      <div class="top-left">
+        <h1 id="viewTitle">Panel</h1>
+        <span class="badge" id="modeBadge">PAPER</span>
+        <span class="badge badge-dim" id="marketBadge">Kripto</span>
+      </div>
+      <div class="top-right">
+        <span class="status" id="statusDot"><i></i><span id="statusText">Durdu</span></span>
+        <button class="btn btn-green" id="toggleBtn">▶ Başlat</button>
+      </div>
+    </header>
+
+    <div id="toast" class="toast hidden"></div>
+
+    <!-- PANEL -->
+    <section class="view" id="view-dashboard">
+      <div class="kpis">
+        <div class="kpi"><div class="kpi-label">Toplam değer</div><div class="kpi-value" id="kEquity">—</div><div class="kpi-sub" id="kBudget"></div></div>
+        <div class="kpi"><div class="kpi-label">Kâr / zarar</div><div class="kpi-value" id="kPnl">—</div><div class="kpi-sub" id="kPnlPct"></div></div>
+        <div class="kpi"><div class="kpi-label">Kenara ayrılan kâr</div><div class="kpi-value" id="kReserved">—</div><div class="kpi-sub">yeniden yatırılmayan kısım</div></div>
+        <div class="kpi"><div class="kpi-label">Kazanma oranı</div><div class="kpi-value" id="kWin">—</div><div class="kpi-sub" id="kClosed"></div></div>
+      </div>
+
+      <div class="grid-2">
+        <div class="card">
+          <div class="card-head"><h3>Portföy değeri</h3><span class="muted" id="eqHint">son 30 gün</span></div>
+          <canvas id="equityChart" height="220"></canvas>
+          <div class="empty hidden" id="equityEmpty">Bot çalıştıkça grafik burada oluşacak.</div>
+        </div>
+        <div class="card">
+          <div class="card-head"><h3>Piyasa ve haber havası</h3></div>
+          <div id="watchlist" class="watchlist"></div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-head"><h3>Açık pozisyonlar</h3><span class="muted" id="posCount"></span></div>
+        <table class="table" id="posTable">
+          <thead><tr><th>Varlık</th><th>Pazar</th><th>Adet</th><th>Giriş</th><th>Şimdi</th><th>Stop</th><th>Hedef</th><th>K/Z</th></tr></thead>
+          <tbody></tbody>
+        </table>
+        <div class="empty hidden" id="posEmpty">Açık pozisyon yok. Bot uygun fırsatı bekliyor.</div>
+      </div>
+
+      <div class="grid-2">
+        <div class="card">
+          <div class="card-head"><h3>Son işlemler</h3></div>
+          <div id="miniTrades" class="list"></div>
+        </div>
+        <div class="card">
+          <div class="card-head"><h3>Son haberler</h3></div>
+          <div id="miniNews" class="list"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- İŞLEMLER -->
+    <section class="view hidden" id="view-trades">
+      <div class="card">
+        <div class="card-head"><h3>İşlem geçmişi</h3><span class="muted">paper işlemler sahte parayla yapılır</span></div>
+        <table class="table" id="tradeTable">
+          <thead><tr><th>Zaman</th><th>Pazar</th><th>Mod</th><th>Varlık</th><th>Yön</th><th>Fiyat</th><th>Adet</th><th>K/Z</th><th>Neden</th></tr></thead>
+          <tbody></tbody>
+        </table>
+        <div class="empty hidden" id="tradeEmpty">Henüz işlem yok.</div>
+      </div>
+    </section>
+
+    <!-- SİNYALLER -->
+    <section class="view hidden" id="view-signals">
+      <div class="callout">
+        <b>Borsa sinyalleri Midas için.</b> Midas'ın otomatik işlem desteği olmadığından bu sinyalleri Midas (ya da Atlas) üzerinden kendin uygularsın. Telegram açıksa sinyal anında telefonuna gelir.
+      </div>
+      <div class="card">
+        <div class="card-head"><h3>BIST sinyalleri</h3></div>
+        <table class="table" id="signalTable">
+          <thead><tr><th>Zaman</th><th>Hisse</th><th>Sinyal</th><th>Fiyat</th><th>Stop</th><th>Hedef</th><th>Neden</th></tr></thead>
+          <tbody></tbody>
+        </table>
+        <div class="empty hidden" id="signalEmpty">Henüz sinyal yok. Ayarlardan "Borsa" ya da "İkisi" seçili olmalı.</div>
+      </div>
+    </section>
+
+    <!-- HABERLER -->
+    <section class="view hidden" id="view-news">
+      <div class="card">
+        <div class="card-head">
+          <h3>Haber akışı</h3>
+          <div class="head-actions">
+            <select id="newsFilter" class="select-sm">
+              <option value="all">Tümü</option><option value="web">İnternet</option>
+              <option value="youtube">YouTube</option><option value="telegram">Telegram</option>
+            </select>
+            <button class="btn btn-ghost btn-sm" id="newsRefresh">Şimdi topla</button>
+          </div>
+        </div>
+        <div id="newsList" class="list news-list"></div>
+        <div class="empty hidden" id="newsEmpty">Henüz haber yok. "Şimdi topla"ya bas ya da botu başlat.</div>
+        <div class="warn-list" id="newsErrors"></div>
+      </div>
+    </section>
+
+    <!-- AKILLI AYAR -->
+    <section class="view hidden" id="view-brain">
+      <div class="callout">
+        <b>Uygulama kendini nasıl geliştiriyor?</b> Topladığı fiyat verisiyle onlarca strateji ayarını geçmişte dener. En iyi adayları hiç görmedikleri son döneme karşı tekrar test eder. Yeni ayar ancak orada da daha iyiyse benimsenir. Bu yöntem kazancı garanti etmez ama ezbere uyumu azaltır.
+      </div>
+      <div class="grid-2">
+        <div class="card">
+          <div class="card-head"><h3>Şu an kullanılan ayarlar</h3></div>
+          <div id="paramBox" class="params"></div>
+        </div>
+        <div class="card">
+          <div class="card-head"><h3>Optimizasyon</h3><button class="btn btn-gold btn-sm" id="optBtn">Şimdi optimize et</button></div>
+          <div class="opt-status"><div class="bar"><i id="optBar"></i></div><div class="muted" id="optMsg"></div></div>
+        </div>
+      </div>
+      <div class="card">
+        <div class="card-head"><h3>Geçmiş denemeler</h3></div>
+        <table class="table" id="optTable">
+          <thead><tr><th>Zaman</th><th>Pazar</th><th>Eğitim skoru</th><th>Test skoru</th><th>Test getirisi</th><th>Sonuç</th></tr></thead>
+          <tbody></tbody>
+        </table>
+        <div class="empty hidden" id="optEmpty">Henüz optimizasyon yapılmadı.</div>
+      </div>
+    </section>
+
+    <!-- AYARLAR -->
+    <section class="view hidden" id="view-settings">
+      <form id="settingsForm" class="settings">
+        <div class="card">
+          <div class="card-head"><h3>Ne ile çalışsın?</h3></div>
+          <div class="seg" id="marketSeg">
+            <button type="button" data-v="crypto">Kripto</button>
+            <button type="button" data-v="stock">Borsa</button>
+            <button type="button" data-v="both">İkisi</button>
+          </div>
+          <div class="row">
+            <label>Kripto modu
+              <select name="mode"><option value="paper">Paper (sahte para)</option><option value="live">Canlı (gerçek para)</option></select>
+            </label>
+            <label class="check"><input type="checkbox" name="auto_optimize"> En iyi ayarları otomatik bul (önerilir)</label>
+          </div>
+          <div class="live-warn hidden" id="liveWarn">⚠️ Canlı modda gerçek parayla işlem yapılır. En az 1-2 ay paper sonuçlarını görmeden açma.</div>
+        </div>
+
+        <div class="grid-2">
+          <div class="card">
+            <div class="card-head"><h3>Kripto (Binance TR)</h3></div>
+            <label>Pariteler <input name="crypto.symbols" placeholder="BTC_TRY, ETH_TRY"></label>
+            <div class="row">
+              <label>Mum aralığı <select name="crypto.interval"><option>15m</option><option>30m</option><option>1h</option><option>4h</option><option>1d</option></select></label>
+              <label>Bütçe (TL) <input name="crypto.budget" type="number" min="0" step="100"></label>
+            </div>
+          </div>
+          <div class="card">
+            <div class="card-head"><h3>Borsa (Midas sinyal)</h3></div>
+            <label>Hisseler <input name="stock.symbols" placeholder="THYAO, ASELS"></label>
+            <div class="row">
+              <label>Mum aralığı <select name="stock.interval"><option>1h</option><option>1d</option></select></label>
+              <label>Sanal bütçe (TL) <input name="stock.budget" type="number" min="0" step="100"></label>
+            </div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-head"><h3>Risk ve kazancı yeniden yatırma</h3></div>
+          <div class="row-4">
+            <label>Kârın yeniden yatırılan kısmı (%) <input name="risk.reinvest_ratio" type="number" data-pct min="0" max="100" step="5"></label>
+            <label>İşlem başı risk (%) <input name="risk.risk_per_trade" type="number" data-pct min="0.1" max="5" step="0.1"></label>
+            <label>Tek pozisyon üst sınırı (%) <input name="risk.max_position_pct" type="number" data-pct min="1" max="100" step="1"></label>
+            <label>Günlük zarar limiti (%) <input name="risk.daily_loss_limit" type="number" data-pct min="0.5" max="20" step="0.5"></label>
+            <label>En fazla açık pozisyon <input name="risk.max_open_positions" type="number" min="1" max="20" step="1"></label>
+            <label>Komisyon (%) <input name="risk.fee_rate" type="number" data-pct min="0" max="1" step="0.01"></label>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-head"><h3>Strateji (otomatik optimizasyon kapalıyken kullanılır)</h3></div>
+          <div class="row-4">
+            <label>Hızlı EMA <input name="strategy.ema_fast" type="number" min="2" max="100"></label>
+            <label>Yavaş EMA <input name="strategy.ema_slow" type="number" min="3" max="200"></label>
+            <label>Trend EMA <input name="strategy.ema_trend" type="number" min="10" max="400"></label>
+            <label>RSI üst sınır <input name="strategy.rsi_max_entry" type="number" min="50" max="95"></label>
+            <label>Stop (ATR x) <input name="strategy.stop_atr" type="number" min="0.5" max="6" step="0.5"></label>
+            <label>Kâr al (ATR x) <input name="strategy.take_profit_atr" type="number" min="0.5" max="10" step="0.5"></label>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-head"><h3>Haber kaynakları</h3></div>
+          <div class="row">
+            <label class="check"><input type="checkbox" name="news.enabled"> Haberleri topla</label>
+            <label class="check"><input type="checkbox" name="news.use_filter"> Olumsuz haberde alım yapma</label>
+            <label>Haber skoru alt sınırı <input name="news.min_score" type="number" min="-1" max="1" step="0.1"></label>
+          </div>
+          <label>İnternet (RSS adresleri, her satıra bir tane) <textarea name="news.rss" rows="4"></textarea></label>
+          <div class="row">
+            <label>YouTube kanal kimlikleri (UC..., her satıra bir) <textarea name="news.youtube_channels" rows="3"></textarea></label>
+            <label>Telegram kanalları (herkese açık, kullanıcı adı) <textarea name="news.telegram_channels" rows="3"></textarea></label>
+          </div>
+          <div class="muted small">X (Twitter) okumak ücretli API gerektirdiği için bu sürümde yok.</div>
+        </div>
+
+        <div class="grid-2">
+          <div class="card">
+            <div class="card-head"><h3>Binance TR API</h3></div>
+            <div class="muted small">Sadece canlı mod için. Anahtarı oluştururken <b>para çekme iznini açma</b>. Anahtarlar sadece bu bilgisayarda, veri klasöründe saklanır.</div>
+            <label>API Key <input data-secret="binance_tr_api_key" autocomplete="off"></label>
+            <label>API Secret <input data-secret="binance_tr_api_secret" type="password" autocomplete="off"></label>
+          </div>
+          <div class="card">
+            <div class="card-head"><h3>Telegram bildirimleri</h3><button type="button" class="btn btn-ghost btn-sm" id="tgTest">Test mesajı</button></div>
+            <label class="check"><input type="checkbox" name="notify.telegram"> Telegram'a bildirim gönder</label>
+            <label>Bot token <input data-secret="telegram_token" type="password" autocomplete="off"></label>
+            <label>Chat ID <input data-secret="telegram_chat_id" autocomplete="off"></label>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-head"><h3>Veri klasörü</h3></div>
+          <div class="folder-row"><code id="folderPath"></code>
+            <button type="button" class="btn btn-ghost btn-sm" id="openFolder">Aç</button>
+            <button type="button" class="btn btn-ghost btn-sm" id="chooseFolder">Değiştir</button>
+          </div>
+        </div>
+
+        <div class="save-bar">
+          <button type="button" class="btn btn-ghost" id="resetBtn">Varsayılanlara dön</button>
+          <button type="submit" class="btn btn-gold">Kaydet</button>
+        </div>
+      </form>
+    </section>
+
+    <!-- KAYITLAR -->
+    <section class="view hidden" id="view-logs">
+      <div class="card">
+        <div class="card-head"><h3>Kayıtlar</h3></div>
+        <div id="logList" class="logs"></div>
+      </div>
+    </section>
+  </main>
+</div>
+<script src="app.js"></script>
+</body>
+</html>

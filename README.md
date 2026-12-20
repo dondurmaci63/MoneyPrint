@@ -1,6 +1,27 @@
+<p align="center"><img src="assets/logo.png" width="120" alt="MoneyPrint logosu"></p>
+
 # MoneyPrint 🖨️💸
 
-Binance TR için risk yönetimli, otomatik al-sat botu. Önce **paper trading** (sahte para) ile denenir, sonuçlar iyiyse küçük bütçeyle canlıya geçilir.
+Kripto (Binance TR) ve Borsa İstanbul için risk yönetimli al-sat uygulaması. Kriptoda otomatik işlem yapar, borsada Midas için sinyal üretir. Önce **paper trading** (sahte para) ile denenir, sonuçlar iyiyse küçük bütçeyle canlıya geçilir.
+
+## Masaüstü uygulaması (1.0)
+
+1. [Releases](https://github.com/dondurmaci63/MoneyPrint/releases/latest) sayfasından `MoneyPrint.exe`'yi indir ve çift tıkla.
+2. Sol menüden **Ayarlar**'a gir: Kripto / Borsa / İkisi seç, bütçeyi ve riski ayarla, **Kaydet**.
+3. Sağ üstteki **▶ Başlat**'a bas.
+
+- **Panel:** toplam değer, kâr/zarar, portföy grafiği, fiyatlar, haber havası, açık pozisyonlar.
+- **Midas sinyalleri:** BIST için AL/SAT sinyalleri (emri Midas'ta sen verirsin).
+- **Haberler:** internet (RSS), YouTube kanalları ve herkese açık Telegram kanallarından toplanır, olumlu/olumsuz puanlanır. Olumsuz haberde alım yapılmaz.
+- **Akıllı ayar:** biriken veriyle strateji ayarlarını düzenli olarak dener; yeni ayar sadece görmediği son dönemde de daha iyiyse benimsenir.
+- **Tek tıkla güncelleme:** yeni sürüm çıkınca sol altta "Tek tıkla güncelle" butonu çıkar.
+- **Veri klasörü:** fiyatlar, haberler, işlemler, analizler ve ayarlar seçtiğin klasörde (`moneyprint.db`, `settings.json`, `logs/`). Varsayılan: Masaüstü\binance.
+
+Kaynak koddan çalıştırmak için: `pip install -r requirements-app.txt` ve `python MoneyPrint.pyw`.
+
+Yeni sürüm yayınlamak: `moneyprint/__init__.py` içindeki sürümü artır, `vX.Y.Z` etiketi at. GitHub Actions exe'yi derleyip Release'e ekler.
+
+## Komut satırı botu
 
 > ⚠️ **Uyarı:** Bu bot kazanç garantisi vermez. Kripto çok oynaktır, para kaybedebilirsin. Sadece kaybetmeyi göze alabileceğin parayla, önce paper modda dene. Yatırım tavsiyesi değildir.
 
@@ -64,7 +85,10 @@ pytest
 
 ## Yol haritası
 
-- [x] 1. aşama: Binance TR istemcisi, strateji, risk yönetimi, backtest, paper trading, Telegram
-- [ ] 2. aşama: Haber takibi ve yapay zekâ ile haber puanlama
-- [ ] 3. aşama: BIST hisseleri için Midas'a sinyal (Telegram), emri kullanıcı verir
-- [ ] 4. aşama: Web panel / raporlar
+- [x] Binance TR istemcisi, strateji, risk yönetimi, backtest, paper trading, Telegram
+- [x] Masaüstü uygulaması, tek tıkla güncelleme
+- [x] Haber takibi (web, YouTube, Telegram) ve duygu puanlama
+- [x] BIST için Midas sinyalleri
+- [x] Otomatik ayar optimizasyonu
+- [ ] X (Twitter) kaynağı (ücretli API gerekiyor)
+- [ ] Yapay zekâ ile daha derin haber analizi

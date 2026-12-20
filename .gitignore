@@ -5,3 +5,6 @@ __pycache__/
 .pytest_cache/
 *.csv
 .venv/
+build/
+dist/
+*.spec

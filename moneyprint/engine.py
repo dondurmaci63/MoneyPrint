@@ -14,7 +14,9 @@ log = logging.getLogger("moneyprint")
 
 
 class Engine:
-    def __init__(self, settings: Settings, broker, notify: Callable[[str], None] | None = None):
+    def __init__(self, settings: Settings, broker, notify: Callable[[str], None] | None = None,
+                 sentiment: Callable[[str], float] | None = None,
+                 on_event: Callable[[str, dict], None] | None = None):
         self.s = settings
         self.broker = broker
         self.strategy = TrendStrategy(settings)
@@ -23,6 +25,10 @@ class Engine:
         self.trades: list[Trade] = []
         self.last_prices: dict[str, float] = {}
         self.notify = notify or (lambda msg: None)
+        # Haber skoru (-1 olumsuz ... +1 olumlu). None ise haber filtresi kapalı.
+        self.sentiment = sentiment
+        self.on_event = on_event or (lambda kind, data: None)
+        self.equity_curve: list[tuple[int, float]] = []
 
     def equity(self, cash: float | None = None) -> float:
         cash = self.broker.cash if cash is None else cash
@@ -35,6 +41,8 @@ class Engine:
         pnl = fill.quote - pos.cost
         trade = Trade(symbol, pos.qty, pos.entry_price, fill.price, pos.opened_at, ts, pnl, reason)
         self.trades.append(trade)
+        self.on_event("trade", {"symbol": symbol, "side": "sell", "price": fill.price, "qty": pos.qty,
+                                "pnl": pnl, "reason": reason, "ts": ts})
         sign = "🟢" if pnl >= 0 else "🔴"
         self.notify(f"{sign} SAT {symbol} @ {fill.price:,.2f} | {reason} | K/Z: {pnl:+,.2f}")
 
@@ -45,7 +53,10 @@ class Engine:
         last = candles[-1]
         self.last_prices[symbol] = last.close
         cash = self.broker.cash  # canlıda tek API çağrısı
-        self.risk.update_day(self.equity(cash), last.close_time)
+        eq = self.equity(cash)
+        self.risk.update_day(eq, last.close_time)
+        if not self.equity_curve or self.equity_curve[-1][0] != last.close_time:
+            self.equity_curve.append((last.close_time, eq))
 
         pos = self.positions.get(symbol)
         if pos:
@@ -61,6 +72,13 @@ class Engine:
         if signal.action == "sell" and pos:
             self._close(symbol, signal.price, last.close_time, signal.reason)
         elif signal.action == "buy" and not pos:
+            if self.sentiment is not None:
+                score = self.sentiment(symbol)
+                if score < self.s.news_min_score:
+                    log.info("%s alış sinyali haber skoru yüzünden atlandı (%.2f)", symbol, score)
+                    self.on_event("skip", {"symbol": symbol, "reason": f"olumsuz haber ({score:+.2f})",
+                                           "ts": last.close_time})
+                    return
             ok, why = self.risk.can_open(len(self.positions))
             if not ok:
                 log.info("%s alış sinyali atlandı: %s", symbol, why)
@@ -73,10 +91,21 @@ class Engine:
                 return
             self.positions[symbol] = Position(symbol, fill.qty, fill.price, signal.stop_price,
                                               signal.take_profit, last.close_time, fill.quote)
+            self.on_event("trade", {"symbol": symbol, "side": "buy", "price": fill.price, "qty": fill.qty,
+                                    "pnl": 0.0, "reason": signal.reason, "ts": last.close_time})
             self.notify(
                 f"🔵 AL {symbol} @ {fill.price:,.2f} | adet {fill.qty:.6f} | stop {signal.stop_price:,.2f}"
                 f" | hedef {signal.take_profit:,.2f} | {signal.reason}"
             )
+
+    def max_drawdown(self) -> float:
+        """En büyük tepe-dip düşüşü (0.12 = %12)."""
+        peak, mdd = 0.0, 0.0
+        for _, v in self.equity_curve:
+            peak = max(peak, v)
+            if peak > 0:
+                mdd = max(mdd, (peak - v) / peak)
+        return mdd
 
     def summary(self) -> dict[str, float]:
         eq = self.equity()
@@ -88,4 +117,5 @@ class Engine:
             "islem_sayisi": len(self.trades),
             "kazanma_orani": (len(wins) / len(self.trades) * 100) if self.trades else 0.0,
             "kenara_ayrilan_kar": self.risk.reserved_profit(eq),
+            "max_dusus_yuzde": self.max_drawdown() * 100,
         }

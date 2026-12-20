@@ -1,0 +1,57 @@
+name: Windows uygulaması
+
+# PR'da: exe'nin derlendiğini doğrular ve indirilebilir dosya olarak ekler.
+# v* etiketi atılınca: GitHub Release oluşturur, uygulamadaki "Tek tıkla güncelle" bu dosyayı indirir.
+on:
+  pull_request:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Bağımlılıklar
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements-app.txt pytest pyinstaller
+      - name: Testler
+        run: pytest -q
+      - name: Sürüm etiketi ile uyumlu mu
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: bash
+        run: |
+          v=$(python -c "import moneyprint; print(moneyprint.__version__)")
+          test "v$v" = "${GITHUB_REF_NAME}" || { echo "Etiket ${GITHUB_REF_NAME} ama kod sürümü $v"; exit 1; }
+      - name: Exe derle
+        run: >
+          pyinstaller --noconfirm --onefile --windowed --name MoneyPrint
+          --icon assets/logo.ico
+          --add-data "moneyprint/app/web;moneyprint/app/web"
+          --collect-submodules moneyprint
+          MoneyPrint.pyw
+      - name: Exe açılıyor mu (duman testi)
+        shell: pwsh
+        run: |
+          $p = Start-Process dist\MoneyPrint.exe -PassThru
+          Start-Sleep -Seconds 20
+          if ($p.HasExited -and $p.ExitCode -ne 0) { Write-Error "Uygulama hata koduyla kapandı: $($p.ExitCode)"; exit 1 }
+          if (-not $p.HasExited) { Stop-Process -Id $p.Id -Force }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: MoneyPrint-exe
+          path: dist/MoneyPrint.exe
+      - name: Release yayınla
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: dist/MoneyPrint.exe
+          generate_release_notes: true

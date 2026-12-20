@@ -44,15 +44,24 @@ def fetch_history(client, symbol: str, interval: str, total: int) -> list[Candle
     return out[-total:]
 
 
-def run_backtest(settings: Settings, data: dict[str, Sequence[Candle]]) -> Engine:
-    """Tüm semboller zaman sırasına göre birlikte oynatılır."""
+def run_backtest(settings: Settings, data: dict[str, Sequence[Candle]], start_ts: int = 0,
+                 sentiment=None) -> Engine:
+    """Tüm semboller zaman sırasına göre birlikte oynatılır.
+
+    start_ts verilirse bu zamandan önceki mumlar sadece göstergelerin ısınması için kullanılır,
+    işlem açılmaz (ileriye dönük test için).
+    """
     broker = PaperBroker(settings.initial_capital, settings.fee_rate)
-    engine = Engine(settings, broker)
-    timeline = sorted({c.close_time for candles in data.values() for c in candles})
+    engine = Engine(settings, broker, sentiment=sentiment)
+    timeline = sorted({c.close_time for candles in data.values() for c in candles if c.close_time >= start_ts})
     index = {sym: 0 for sym in data}
     for ts in timeline:
         for sym, candles in data.items():
             i = index[sym]
+            if i == 0:
+                # ısınma bölgesini atla
+                while i < len(candles) and candles[i].close_time < ts:
+                    i += 1
             while i < len(candles) and candles[i].close_time <= ts:
                 i += 1
             if i != index[sym]:
@@ -63,4 +72,6 @@ def run_backtest(settings: Settings, data: dict[str, Sequence[Candle]]) -> Engin
     for sym in list(engine.positions):
         last = data[sym][-1]
         engine._close(sym, last.close, last.close_time, "test sonu")
+    if timeline:
+        engine.equity_curve.append((timeline[-1], engine.broker.cash))
     return engine

@@ -60,6 +60,9 @@ class Settings:
     stop_atr: float = 2.0
     take_profit_atr: float = 3.0
 
+    # Haber filtresi: skor bunun altındaysa alış yapılmaz (-1..1)
+    news_min_score: float = -0.3
+
     # Telegram
     telegram_token: str = ""
     telegram_chat_id: str = ""

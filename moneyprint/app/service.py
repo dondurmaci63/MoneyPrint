@@ -1,0 +1,365 @@
+"""Uygulamanın arka plan motoru: piyasa döngüleri, haberler, optimizasyon ve arayüz için durum."""
+
+from __future__ import annotations
+
+import collections
+import logging
+import threading
+import time
+import traceback
+from typing import Callable
+
+from ..backtest import fetch_history
+from ..broker import LiveBroker, PaperBroker
+from ..engine import Engine
+from ..exchange import BinanceTRClient
+from ..models import Position
+from ..notifier import TelegramNotifier
+from . import news as newsmod
+from . import optimizer
+from .settings import DEFAULTS, SECRET_DEFAULTS, STRATEGY_KEYS, deep_merge, engine_settings, strategy_params, validate
+from .stocks import fetch_bist
+from .storage import DataStore
+
+log = logging.getLogger("moneyprint")
+
+MARKET_NAMES = {"crypto": "Kripto (Binance TR)", "stock": "Borsa İstanbul (Midas sinyal)"}
+
+
+class MarketRunner:
+    """Tek bir pazar için motor: veri çeker, strateji/risk uygular, durumu saklar."""
+
+    def __init__(self, market: str, app: dict, secrets: dict, store: DataStore,
+                 notify: Callable[[str], None], sentiment: Callable[[str], float] | None,
+                 fetch: Callable[[str, str], list] | None = None, client: BinanceTRClient | None = None):
+        self.market = market
+        self.app = app
+        self.store = store
+        self.notify = notify
+        self.settings = engine_settings(app, secrets, market)
+        self.mode = "live" if self.settings.is_live else "paper"
+        self.client = client or BinanceTRClient(self.settings.api_key, self.settings.api_secret)
+        self._fetch = fetch
+        self.state_file = f"state_{market}_{self.mode}.json"
+        st = store.read_json(self.state_file, {})
+        cash = st.get("cash")
+        budget = cash if cash is not None else self.settings.initial_capital
+        if self.settings.is_live:
+            quote = self.settings.symbols[0].split("_")[-1] if self.settings.symbols else "TRY"
+            broker = LiveBroker(self.client, budget, quote_asset=quote, fee_rate=self.settings.fee_rate)
+        else:
+            broker = PaperBroker(budget, self.settings.fee_rate)
+        self.engine = Engine(self.settings, broker, notify=self._notify, sentiment=sentiment,
+                             on_event=self._on_event)
+        self.engine.positions = {k: Position(**v) for k, v in st.get("positions", {}).items()}
+        self.last_seen: dict[str, int] = {}
+        self.candles: dict[str, list] = {}
+        self.last_error = ""
+
+    # --- olaylar ---------------------------------------------------------------
+    def _notify(self, msg: str) -> None:
+        if self.market == "stock":
+            msg = msg.replace("🔵 AL", "📈 MIDAS'TA AL").replace("🟢 SAT", "📉 MIDAS'TA SAT") \
+                     .replace("🔴 SAT", "📉 MIDAS'TA SAT")
+        self.notify(f"[{MARKET_NAMES[self.market]}] {msg}")
+
+    def _on_event(self, kind: str, d: dict) -> None:
+        if kind == "trade":
+            self.store.add_trade(self.market, self.mode, d)
+            if self.market == "stock":
+                pos = self.engine.positions.get(d["symbol"])
+                self.store.add_signal(self.market, d["symbol"], "AL" if d["side"] == "buy" else "SAT",
+                                      d["price"], pos.stop_price if pos else 0.0,
+                                      pos.take_profit if pos else 0.0, d["reason"], d["ts"])
+
+    def save(self) -> None:
+        b = self.engine.broker
+        cash = b.ledger if isinstance(b, LiveBroker) else b.cash
+        self.store.write_json(self.state_file, {
+            "cash": cash, "positions": {k: v.__dict__ for k, v in self.engine.positions.items()}})
+
+    # --- veri --------------------------------------------------------------------
+    def fetch(self, symbol: str, initial: bool) -> list:
+        if self._fetch:
+            return self._fetch(symbol, self.settings.interval)
+        if self.market == "crypto":
+            if initial:
+                return fetch_history(self.client, symbol, self.settings.interval, 2000)
+            return self.client.klines(symbol, self.settings.interval, limit=400)
+        return fetch_bist(symbol, self.settings.interval)
+
+    def tick(self) -> None:
+        now_ms = int(time.time() * 1000)
+        if self.settings.is_live:
+            self.client.sync_time()
+        for symbol in self.settings.symbols:
+            try:
+                candles = self.fetch(symbol, initial=symbol not in self.candles)
+                closed = [c for c in candles if c.close_time < now_ms]
+                if not closed:
+                    continue
+                self.store.save_candles(self.market, symbol, self.settings.interval, closed)
+                self.candles[symbol] = closed[-400:]
+                self.engine.last_prices[symbol] = candles[-1].close  # en güncel fiyat (kapanmamış mum dahil)
+                if self.last_seen.get(symbol) == closed[-1].close_time:
+                    continue
+                self.last_seen[symbol] = closed[-1].close_time
+                self.engine.on_candles(symbol, closed[-400:])
+                self.engine.last_prices[symbol] = candles[-1].close
+                self.save()
+                self.last_error = ""
+            except Exception as exc:  # noqa: BLE001
+                self.last_error = f"{symbol}: {exc}"
+                log.warning("%s %s veri/işlem hatası: %s", self.market, symbol, exc)
+        eq = self.engine.equity()
+        self.store.add_equity(self.market, int(time.time() // 3600 * 3600), eq)
+
+    def snapshot(self) -> dict:
+        e = self.engine
+        try:
+            cash = e.broker.cash
+        except Exception:  # noqa: BLE001 - canlı bakiyeye ulaşılamazsa
+            cash = getattr(e.broker, "ledger", 0.0)
+        eq = e.equity(cash)
+        positions = []
+        for sym, p in e.positions.items():
+            px = e.last_prices.get(sym, p.entry_price)
+            positions.append({"symbol": sym, "qty": p.qty, "entry": p.entry_price, "price": px,
+                              "stop": p.stop_price, "target": p.take_profit,
+                              "pnl": p.qty * px - p.cost, "pnl_pct": (px / p.entry_price - 1) * 100})
+        prices = {}
+        for sym, cs in self.candles.items():
+            if cs:
+                last = e.last_prices.get(sym, cs[-1].close)
+                ref = cs[-24].close if len(cs) >= 24 else cs[0].close
+                prices[sym] = {"price": last, "change24": (last / ref - 1) * 100,
+                               "chart": [round(c.close, 6) for c in cs[-120:]]}
+        budget = self.settings.initial_capital
+        return {
+            "market": self.market, "name": MARKET_NAMES[self.market], "mode": self.mode,
+            "equity": eq, "cash": cash, "budget": budget,
+            "pnl": eq - budget, "pnl_pct": (eq / budget - 1) * 100 if budget else 0.0,
+            "reserved": e.risk.reserved_profit(eq), "halted": e.risk.state.halted,
+            "positions": positions, "prices": prices, "error": self.last_error,
+            "params": {k: getattr(self.settings, k) for k in STRATEGY_KEYS},
+        }
+
+
+class Service:
+    def __init__(self, folder: str, fetchers: dict | None = None, news_session=None):
+        self.store = DataStore(folder)
+        self.app = validate(self.store.read_json("settings.json", {}))
+        self.secrets = deep_merge(SECRET_DEFAULTS, self.store.read_json("secrets.json", {}))
+        self.store.write_json("settings.json", self.app)
+        self.logs: collections.deque = collections.deque(maxlen=300)
+        self.runners: dict[str, MarketRunner] = {}
+        self.running = False
+        self._thread: threading.Thread | None = None
+        self._stop = threading.Event()
+        self._lock = threading.RLock()
+        self._fetchers = fetchers or {}
+        self._news_session = news_session
+        self.news_cache: list[dict] = []
+        self.news_errors: list[str] = []
+        self.last_news = 0.0
+        self.last_opt = 0.0
+        self.opt_status = {"running": False, "progress": 0, "message": "henüz çalışmadı"}
+        self._telegram = TelegramNotifier()
+        self._attach_log_handler()
+
+    # --- log ---------------------------------------------------------------------
+    def _attach_log_handler(self) -> None:
+        svc = self
+
+        class H(logging.Handler):
+            def emit(self, record):
+                svc.logs.append({"ts": int(record.created), "level": record.levelname, "msg": record.getMessage()})
+
+        h = H(level=logging.INFO)
+        lg = logging.getLogger("moneyprint")
+        lg.setLevel(logging.INFO)
+        lg.addHandler(h)
+        fh = logging.FileHandler(self.store.path("logs", "moneyprint.log"), encoding="utf-8")
+        fh.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(message)s"))
+        lg.addHandler(fh)
+
+    def notify(self, msg: str) -> None:
+        self._telegram.token = self.secrets.get("telegram_token", "")
+        self._telegram.chat_id = self.secrets.get("telegram_chat_id", "")
+        if not self.app["notify"].get("telegram"):
+            log.info(msg)
+            return
+        self._telegram(msg)
+
+    # --- ayarlar -----------------------------------------------------------------
+    def get_settings(self) -> dict:
+        masked = {k: ("••••" + v[-4:] if v and len(v) > 4 else ("" if not v else "••••"))
+                  for k, v in self.secrets.items()}
+        return {"settings": self.app, "secrets": masked, "defaults": DEFAULTS, "folder": self.store.folder}
+
+    def save_settings(self, new: dict, secrets: dict | None = None) -> dict:
+        with self._lock:
+            new = validate(deep_merge(self.app, new))
+            if new["mode"] == "live" and not (self.secrets.get("binance_tr_api_key") or (secrets or {}).get(
+                    "binance_tr_api_key")):
+                raise ValueError("Canlı mod için önce Binance TR API anahtarını girmelisin.")
+            self.app = new
+            self.store.write_json("settings.json", self.app)
+            if secrets:
+                for k, v in secrets.items():
+                    if k in SECRET_DEFAULTS and v is not None and not str(v).startswith("••••"):
+                        self.secrets[k] = str(v).strip()
+                self.store.write_json("secrets.json", self.secrets)
+            was_running = self.running
+        if was_running:
+            self.stop()
+            self.start()
+        log.info("Ayarlar kaydedildi")
+        return self.get_settings()
+
+    # --- çalıştırma --------------------------------------------------------------
+    def markets(self) -> list[str]:
+        m = self.app["market"]
+        return ["crypto", "stock"] if m == "both" else [m]
+
+    def sentiment_for(self, market: str) -> Callable[[str], float] | None:
+        if not (self.app["news"]["enabled"] and self.app["news"]["use_filter"]):
+            return None
+        return lambda sym: newsmod.asset_sentiment(self.news_cache, sym, market)
+
+    def _build_runners(self) -> None:
+        self.runners = {}
+        for m in self.markets():
+            self.runners[m] = MarketRunner(m, self.app, self.secrets, self.store, self.notify,
+                                           self.sentiment_for(m), fetch=self._fetchers.get(m))
+
+    def start(self) -> None:
+        with self._lock:
+            if self.running:
+                return
+            self._build_runners()
+            self.running = True
+            self._stop.clear()
+            self._thread = threading.Thread(target=self._loop, name="moneyprint-loop", daemon=True)
+            self._thread.start()
+        modes = ", ".join(f"{MARKET_NAMES[m]}: {'CANLI' if r.mode == 'live' else 'paper'}"
+                          for m, r in self.runners.items())
+        self.notify(f"▶️ MoneyPrint başladı ({modes})")
+
+    def stop(self) -> None:
+        with self._lock:
+            if not self.running:
+                return
+            self.running = False
+            self._stop.set()
+            t = self._thread
+        if t and t is not threading.current_thread():
+            t.join(timeout=30)
+        for r in self.runners.values():
+            r.save()
+        self.notify("⏸️ MoneyPrint durduruldu")
+
+    def _loop(self) -> None:
+        last_market: dict[str, float] = {}
+        while not self._stop.is_set():
+            try:
+                now = time.time()
+                if self.app["news"]["enabled"] and now - self.last_news >= self.app["news"]["every_minutes"] * 60:
+                    self.refresh_news()
+                for m, r in list(self.runners.items()):
+                    every = 30 if m == "crypto" else 300
+                    if now - last_market.get(m, 0) >= every:
+                        last_market[m] = now
+                        r.tick()
+                if (self.app["auto_optimize"] and not self.opt_status["running"]
+                        and now - self.last_opt >= self.app["optimize_every_hours"] * 3600):
+                    self.run_optimize_async()
+            except Exception:  # noqa: BLE001
+                log.error("Döngü hatası: %s", traceback.format_exc(limit=3))
+            self._stop.wait(5)
+
+    # --- haberler ------------------------------------------------------------------
+    def refresh_news(self) -> int:
+        self.last_news = time.time()
+        symbols = self.app["crypto"]["symbols"] + self.app["stock"]["symbols"]
+        items, errors = newsmod.collect_all(self.app["news"], symbols, self._news_session)
+        added = self.store.save_news(items)
+        self.news_errors = errors
+        self.news_cache = self.store.recent_news(int(time.time()) - 3 * 86400, 1000)
+        if added:
+            log.info("%d yeni haber toplandı", added)
+        return added
+
+    # --- optimizasyon -----------------------------------------------------------------
+    def run_optimize_async(self) -> bool:
+        if self.opt_status["running"]:
+            return False
+        self.opt_status = {"running": True, "progress": 0, "message": "başladı"}
+        threading.Thread(target=self._optimize_all, name="moneyprint-opt", daemon=True).start()
+        return True
+
+    def _optimize_all(self) -> None:
+        self.last_opt = time.time()
+        msgs = []
+        adopted = False
+        try:
+            for m in self.markets():
+                base = engine_settings(self.app, self.secrets, m)
+                data = {s: self.store.load_candles(m, s, base.interval, 3000) for s in base.symbols}
+                current = strategy_params(self.app, m)
+
+                def prog(i, n, m=m):
+                    self.opt_status.update(progress=int(i / n * 100), message=f"{MARKET_NAMES[m]}: {i}/{n}")
+
+                res = optimizer.optimize(base, data, current, trials=40, progress=prog)
+                self.store.add_optimization(m, res.params, res.train_score, res.test_score, res.test_return,
+                                            res.adopted, res.note)
+                if res.adopted:
+                    adopted = True
+                    with self._lock:
+                        self.app["optimized"][m] = res.params
+                        self.store.write_json("settings.json", self.app)
+                    self.notify(f"🧠 {MARKET_NAMES[m]}: {res.note}")
+                msgs.append(f"{MARKET_NAMES[m]}: {res.note}")
+            if adopted and self.running:
+                # yeni ayarlarla motorları yeniden kur (pozisyonlar korunur)
+                self.stop()
+                self.start()
+        except Exception as exc:  # noqa: BLE001
+            msgs.append(f"hata: {exc}")
+            log.error("Optimizasyon hatası: %s", traceback.format_exc(limit=3))
+        finally:
+            self.opt_status = {"running": False, "progress": 100, "message": " | ".join(msgs) or "bitti"}
+
+    # --- arayüz için durum ----------------------------------------------------------------
+    def state(self) -> dict:
+        markets = {m: r.snapshot() for m, r in self.runners.items()}
+        sentiments = {}
+        for m in self.markets():
+            for s in self.app[m]["symbols"]:
+                sentiments[s] = round(newsmod.asset_sentiment(self.news_cache, s, m), 3)
+        trades = self.store.query("SELECT * FROM trades ORDER BY id DESC LIMIT 50")
+        signals = self.store.query("SELECT * FROM signals ORDER BY id DESC LIMIT 30")
+        opts = self.store.query("SELECT * FROM optimizations ORDER BY id DESC LIMIT 10")
+        eq = self.store.query("SELECT ts, market, value FROM equity WHERE ts>=? ORDER BY ts",
+                              (int(time.time()) - 30 * 86400,))
+        closed = [t for t in trades if t["side"] == "sell"]
+        wins = [t for t in closed if t["pnl"] > 0]
+        return {
+            "running": self.running,
+            "market": self.app["market"],
+            "mode": self.app["mode"],
+            "markets": markets,
+            "trades": trades,
+            "signals": signals,
+            "news": self.news_cache[:60],
+            "news_errors": self.news_errors[:10],
+            "sentiments": sentiments,
+            "optimizer": self.opt_status,
+            "optimizations": opts,
+            "equity": eq,
+            "stats": {"closed": len(closed), "win_rate": (len(wins) / len(closed) * 100) if closed else 0.0,
+                      "realized": sum(t["pnl"] for t in closed)},
+            "logs": list(self.logs)[-80:],
+            "folder": self.store.folder,
+        }
