@@ -140,6 +140,14 @@ class Api:
         return self.service.unlock()
 
     @_safe
+    def sync_dataset(self):
+        return self.service.sync_dataset_async()
+
+    @_safe
+    def run_history_test(self):
+        return self.service.run_history_test_async()
+
+    @_safe
     def check_update(self):
         return updater.check()
 

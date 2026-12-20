@@ -7,6 +7,9 @@
 - breakout: Kırılım. Fiyat son N mumun zirvesini aşar ve trend yukarıysa alır.
             Çıkış: son N/2 mumun dibinin altına düşerse.
 Hepsinde ATR tabanlı stop ve kâr al seviyeleri vardır (motor yönetir).
+
+Hız için göstergeler `prepare` ile tüm seri üzerinde bir kez hesaplanır, karar `at(i)` ile verilir.
+Canlıda `evaluate` son mum için aynı kodu kullanır, yani backtest ve canlı aynı kuralla çalışır.
 """
 
 from __future__ import annotations
@@ -15,10 +18,11 @@ from dataclasses import dataclass
 from typing import Sequence
 
 from .config import Settings
-from .indicators import atr, bollinger, ema, highest, lowest, rsi
+from .indicators import atr, bollinger, ema, rsi
 from .models import Candle
 
-STRATEGY_NAMES = {"trend": "Trend takibi", "meanrev": "Dipten dönüş", "breakout": "Kırılım"}
+STRATEGY_NAMES = {"trend": "Trend takibi", "meanrev": "Dipten dönüş", "breakout": "Kırılım",
+                  "regime": "Rejim takibi (uzun vade)"}
 
 
 @dataclass(frozen=True)
@@ -41,77 +45,131 @@ class BaseStrategy:
 
     def _buy(self, price: float, a: float, reason: str) -> Signal:
         s = self.s
-        return Signal("buy", price, stop_price=price - s.stop_atr * a,
+        # stop asla sıfırın altına düşmesin (geniş ATR çarpanında emir reddedilirdi)
+        return Signal("buy", price, stop_price=max(price - s.stop_atr * a, price * 0.1),
                       take_profit=price + s.take_profit_atr * a, reason=reason)
+
+    def prepare(self, candles: Sequence[Candle]) -> dict:
+        s = self.s
+        closes = [c.close for c in candles]
+        return {"close": closes, "high": [c.high for c in candles], "low": [c.low for c in candles],
+                "trend": ema(closes, s.ema_trend), "rsi": rsi(closes, s.rsi_period),
+                "atr": atr(candles, s.atr_period)}
 
     def evaluate(self, candles: Sequence[Candle], in_position: bool) -> Signal:
         """Son KAPANMIŞ mum üzerinden karar verir."""
         if len(candles) < self.warmup:
             return Signal("hold", candles[-1].close if candles else 0.0, reason="yetersiz veri")
-        return self._evaluate(candles, in_position)
+        return self.at(self.prepare(candles), len(candles) - 1, in_position)
 
-    def _evaluate(self, candles: Sequence[Candle], in_position: bool) -> Signal:  # pragma: no cover
+    def at(self, d: dict, i: int, in_position: bool) -> Signal:  # pragma: no cover
         raise NotImplementedError
 
 
 class TrendStrategy(BaseStrategy):
-    def _evaluate(self, candles, in_position):
+    def prepare(self, candles):
+        d = super().prepare(candles)
+        d["fast"], d["slow"] = ema(d["close"], self.s.ema_fast), ema(d["close"], self.s.ema_slow)
+        return d
+
+    def at(self, d, i, in_position):
         s = self.s
-        closes = [c.close for c in candles]
-        fast, slow, trend = ema(closes, s.ema_fast), ema(closes, s.ema_slow), ema(closes, s.ema_trend)
-        r, a = rsi(closes, s.rsi_period), atr(candles, s.atr_period)
-        i = len(candles) - 1
-        price = closes[i]
-        if None in (fast[i], slow[i], fast[i - 1], slow[i - 1], trend[i], r[i], a[i]):
+        price = d["close"][i]
+        fast, slow = d["fast"], d["slow"]
+        if i < 1 or None in (fast[i], slow[i], fast[i - 1], slow[i - 1], d["trend"][i], d["rsi"][i], d["atr"][i]):
             return Signal("hold", price, reason="yetersiz veri")
         crossed_up = fast[i - 1] <= slow[i - 1] and fast[i] > slow[i]
         crossed_down = fast[i - 1] >= slow[i - 1] and fast[i] < slow[i]
         if in_position:
             return Signal("sell", price, reason="EMA aşağı kesişim") if crossed_down else Signal("hold", price)
-        if crossed_up and price > trend[i] and r[i] < s.rsi_max_entry:
-            return self._buy(price, a[i], f"trend: EMA yukarı kesişim, RSI {r[i]:.0f}")
+        if crossed_up and price > d["trend"][i] and d["rsi"][i] < s.rsi_max_entry:
+            return self._buy(price, d["atr"][i], f"trend: EMA yukarı kesişim, RSI {d['rsi'][i]:.0f}")
         return Signal("hold", price)
 
 
 class MeanReversionStrategy(BaseStrategy):
-    def _evaluate(self, candles, in_position):
+    def prepare(self, candles):
+        d = super().prepare(candles)
+        d["mid"], _, d["lower"] = bollinger(d["close"], self.s.bb_period, self.s.bb_k)
+        return d
+
+    def at(self, d, i, in_position):
         s = self.s
-        closes = [c.close for c in candles]
-        mid, _, lower = bollinger(closes, s.bb_period, s.bb_k)
-        trend = ema(closes, s.ema_trend)
-        r, a = rsi(closes, s.rsi_period), atr(candles, s.atr_period)
-        i = len(candles) - 1
-        price = closes[i]
-        if None in (mid[i], lower[i], trend[i], r[i], a[i]):
+        price = d["close"][i]
+        mid, lower, trend, r, a = d["mid"][i], d["lower"][i], d["trend"][i], d["rsi"][i], d["atr"][i]
+        if None in (mid, lower, trend, r, a):
             return Signal("hold", price, reason="yetersiz veri")
         if in_position:
-            return Signal("sell", price, reason="orta banda döndü") if price >= mid[i] else Signal("hold", price)
+            return Signal("sell", price, reason="orta banda döndü") if price >= mid else Signal("hold", price)
         # Sert çöküşte bıçak yakalamamak için fiyat uzun vadeli trendin çok altına inmemiş olmalı
-        if price < lower[i] and r[i] < s.rsi_low and price > trend[i] * 0.9:
-            return self._buy(price, a[i], f"dipten dönüş: alt bant altı, RSI {r[i]:.0f}")
+        if price < lower and r < s.rsi_low and price > trend * 0.9:
+            return self._buy(price, a, f"dipten dönüş: alt bant altı, RSI {r:.0f}")
         return Signal("hold", price)
 
 
 class BreakoutStrategy(BaseStrategy):
-    def _evaluate(self, candles, in_position):
+    def at(self, d, i, in_position):
         s = self.s
-        closes = [c.close for c in candles]
-        highs = [c.high for c in candles]
-        lows = [c.low for c in candles]
-        trend = ema(closes, s.ema_trend)
-        r, a = rsi(closes, s.rsi_period), atr(candles, s.atr_period)
-        i = len(candles) - 1
-        price = closes[i]
-        if None in (trend[i], r[i], a[i]):
+        price = d["close"][i]
+        trend, r, a = d["trend"][i], d["rsi"][i], d["atr"][i]
+        if None in (trend, r, a):
             return Signal("hold", price, reason="yetersiz veri")
         if in_position:
-            exit_level = lowest(lows, max(2, s.donchian // 2), i)
+            n = max(2, s.donchian // 2)
+            exit_level = min(d["low"][max(0, i - n):i])
             return Signal("sell", price, reason="kırılım bozuldu") if price < exit_level else Signal("hold", price)
-        if price > highest(highs, s.donchian, i) and price > trend[i] and r[i] < s.rsi_max_entry:
-            return self._buy(price, a[i], f"kırılım: {s.donchian} mumun zirvesi aşıldı")
+        if price > max(d["high"][max(0, i - s.donchian):i]) and price > trend and r < s.rsi_max_entry:
+            return self._buy(price, a, f"kırılım: {s.donchian} mumun zirvesi aşıldı")
+        return Signal("hold", price)
+
+
+class RegimeStrategy(BaseStrategy):
+    """Uzun vadeli rejim takibi: fiyat trend EMA'sının üstündeyken pozisyonda kal, altına inince nakde geç.
+
+    5 yıllık testte en iyi sonucu veren yaklaşım: yükseliş dönemlerinin çoğunu yakalar,
+    büyük düşüşlerde nakitte bekler. İşlem sayısı az olduğu için komisyon yükü düşüktür.
+    """
+
+    LENGTHS = (50, 100, 150, 200)
+
+    @property
+    def warmup(self) -> int:
+        return max(self.LENGTHS) + 2 if self.s.regime_ensemble else super().warmup
+
+    def prepare(self, candles):
+        d = super().prepare(candles)
+        if self.s.regime_ensemble:
+            d["ens"] = [ema(d["close"], n) for n in self.LENGTHS]
+        return d
+
+    def at(self, d, i, in_position):
+        s = self.s
+        price = d["close"][i]
+        trend, a = d["trend"][i], d["atr"][i]
+        if s.regime_ensemble:
+            emas = [e[i] for e in d["ens"]]
+            if None in emas or a is None:
+                return Signal("hold", price, reason="yetersiz veri")
+            votes = sum(price > e for e in emas)
+            if in_position:
+                if votes <= 1:
+                    return Signal("sell", price, reason=f"rejim bozuldu: 4 trendden {votes} tanesi yukarı")
+                return Signal("hold", price)
+            if votes >= 3:
+                return self._buy(price, a, f"rejim: 4 trendden {votes} tanesi yukarı")
+            return Signal("hold", price)
+        if None in (trend, a) or i < 1 or d["trend"][i - 1] is None:
+            return Signal("hold", price, reason="yetersiz veri")
+        band = s.regime_band
+        if in_position:
+            if price < trend * (1 - band):
+                return Signal("sell", price, reason="rejim bozuldu: fiyat trendin altına indi")
+            return Signal("hold", price)
+        if price > trend * (1 + band):
+            return self._buy(price, a, "rejim: fiyat uzun vadeli trendin üstünde")
         return Signal("hold", price)
 
 
 def make_strategy(settings: Settings) -> BaseStrategy:
-    return {"meanrev": MeanReversionStrategy, "breakout": BreakoutStrategy}.get(
+    return {"meanrev": MeanReversionStrategy, "breakout": BreakoutStrategy, "regime": RegimeStrategy}.get(
         settings.strategy_name, TrendStrategy)(settings)

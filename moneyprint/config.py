@@ -56,6 +56,10 @@ class Settings:
     bb_k: float = 2.0
     rsi_low: float = 35.0
     donchian: int = 20
+    regime_band: float = 0.02
+    regime_ensemble: bool = True  # 4 farklı trend uzunluğunun oylaması (tek parametreye bağımlılığı azaltır)  # rejim stratejisinde gürültüyü azaltan bant (%2)
+    # Pozisyon boyutu: "risk" = stop mesafesine göre, "allocation" = sermayenin sabit payı
+    sizing: str = "risk"
     ema_fast: int = 12
     ema_slow: int = 26
     ema_trend: int = 100
