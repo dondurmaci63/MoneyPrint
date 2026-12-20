@@ -16,6 +16,7 @@ permissions:
 jobs:
   build:
     runs-on: windows-latest
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -62,9 +63,13 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           Get-Item dist\MoneyPrint-Setup.exe
       - name: Kurulum ve açılış testi
+        timeout-minutes: 10
         shell: pwsh
         run: |
-          $p = Start-Process dist\MoneyPrint-Setup.exe -ArgumentList "/VERYSILENT","/SUPPRESSMSGBOXES","/NORESTART" -PassThru -Wait
+          # -Wait kullanılmaz: pwsh tüm alt süreçleri bekler, kurulumun açtığı uygulama hiç kapanmadığı için takılır
+          $p = Start-Process dist\MoneyPrint-Setup.exe -ArgumentList "/VERYSILENT","/SUPPRESSMSGBOXES","/NORESTART" -PassThru
+          $null = $p.Handle  # ExitCode okunabilsin diye tutamacı sakla
+          if (-not $p.WaitForExit(300000)) { Write-Error "Kurulum 5 dakikada bitmedi"; exit 1 }
           if ($p.ExitCode -ne 0) { Write-Error "Kurulum hata verdi: $($p.ExitCode)"; exit 1 }
           Start-Sleep -Seconds 3
           Get-Process MoneyPrint -ErrorAction SilentlyContinue | Stop-Process -Force
