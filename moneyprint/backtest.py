@@ -44,6 +44,12 @@ def fetch_history(client, symbol: str, interval: str, total: int) -> list[Candle
     return out[-total:]
 
 
+def _hold(price: float):
+    from .strategy import Signal
+
+    return Signal("hold", price)
+
+
 def run_backtest(settings: Settings, data: dict[str, Sequence[Candle]], start_ts: int = 0,
                  sentiment=None) -> Engine:
     """Tüm semboller zaman sırasına göre birlikte oynatılır.
@@ -55,6 +61,9 @@ def run_backtest(settings: Settings, data: dict[str, Sequence[Candle]], start_ts
     engine = Engine(settings, broker, sentiment=sentiment)
     timeline = sorted({c.close_time for candles in data.values() for c in candles if c.close_time >= start_ts})
     index = {sym: 0 for sym in data}
+    # Göstergeler her sembol için tüm seride bir kez hesaplanır (çok daha hızlı)
+    prepared = {sym: engine.strategy.prepare(candles) for sym, candles in data.items()}
+    warm = engine.strategy.warmup
     for ts in timeline:
         for sym, candles in data.items():
             i = index[sym]
@@ -66,8 +75,14 @@ def run_backtest(settings: Settings, data: dict[str, Sequence[Candle]], start_ts
                 i += 1
             if i != index[sym]:
                 index[sym] = i
-                window = candles[max(0, i - 400):i]
-                engine.on_candles(sym, window)
+                j = i - 1
+                if j + 1 < warm:
+                    window = candles[: j + 1]
+                    engine.on_candles(sym, window, signal=lambda _p: _hold(candles[j].close))
+                    continue
+                d = prepared[sym]
+                window = candles[max(0, j - 60): j + 1]
+                engine.on_candles(sym, window, signal=lambda in_pos, d=d, j=j: engine.strategy.at(d, j, in_pos))
     # açık pozisyonları son fiyattan kapat
     for sym in list(engine.positions):
         last = data[sym][-1]

@@ -12,9 +12,9 @@ const cls = (v) => (v > 0 ? "pos" : v < 0 ? "neg" : "");
 const smart = (v) => { const a = Math.abs(v); return nf(v, a >= 1000 ? 2 : a >= 1 ? 4 : 6); };
 const ts = (t) => { if (!t) return ""; const ms = t > 1e12 ? t : t * 1000; return new Date(ms).toLocaleString("tr-TR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }); };
 const ago = (t) => { const s = Date.now() / 1000 - t; if (s < 3600) return `${Math.max(1, Math.round(s / 60))} dk önce`; if (s < 86400) return `${Math.round(s / 3600)} sa önce`; return `${Math.round(s / 86400)} gün önce`; };
-const MARKET = { crypto: "Kripto", stock: "Borsa", both: "Kripto + Borsa" };
+const MARKET = { crypto: "Binance TR" };
 const KIND = { web: "İnternet", youtube: "YouTube", telegram: "Telegram" };
-const STRAT = { trend: "Trend takibi", meanrev: "Dipten dönüş", breakout: "Kırılım" };
+const STRAT = { regime: "Rejim takibi", trend: "Trend takibi", meanrev: "Dipten dönüş", breakout: "Kırılım" };
 
 let api = null;
 let state = null;
@@ -36,7 +36,7 @@ function toast(msg, err = false) {
 }
 
 // ---------- gezinme ----------
-const TITLES = { dashboard: "Panel", trades: "İşlemler", signals: "Midas sinyalleri", news: "Haberler", brain: "Akıllı ayar", settings: "Ayarlar", logs: "Kayıtlar" };
+const TITLES = { dashboard: "Panel", trades: "İşlemler", history: "Geçmiş test", news: "Haberler", brain: "Akıllı ayar", settings: "Ayarlar", logs: "Kayıtlar" };
 function show(v) {
   view = v;
   $$(".nav-item").forEach((b) => b.classList.toggle("active", b.dataset.view === v));
@@ -99,11 +99,11 @@ function renderHeader() {
   const b = $("#toggleBtn");
   b.textContent = on ? "■ Durdur" : "▶ Başlat";
   b.className = "btn " + (on ? "btn-red" : "btn-green");
-  const live = state.mode === "live" && state.market !== "stock";
+  const live = state.mode === "live";
   const mb = $("#modeBadge");
   mb.textContent = live ? "CANLI" : "PAPER";
   mb.classList.toggle("live", live);
-  $("#marketBadge").textContent = MARKET[state.market] || state.market;
+  $("#marketBadge").textContent = "Binance TR";
 }
 
 function renderDashboard() {
@@ -136,7 +136,7 @@ function renderDashboard() {
       const sc = s > 0.1 ? "p" : s < -0.1 ? "n" : "z";
       const label = s > 0.1 ? "olumlu" : s < -0.1 ? "olumsuz" : "nötr";
       rows.push(`<div class="wl-row">
-        <div><div class="wl-sym">${esc(sym)}</div><div class="wl-sub">${m.market === "crypto" ? "Kripto" : "BIST"}</div></div>
+        <div><div class="wl-sym">${esc(sym)}</div><div class="wl-sub">Binance TR</div></div>
         <canvas class="spark" data-sym="${esc(sym)}" data-m="${esc(m.market)}" height="30"></canvas>
         <div class="wl-price">${smart(p.price)}<div class="wl-sub ${cls(p.change24)}">${pct(p.change24)}</div></div>
         <div class="senti ${sc}" title="haber skoru ${nf(s)}">${label}</div></div>`);
@@ -152,7 +152,7 @@ function renderDashboard() {
   const pos = [];
   for (const m of Object.values(state.markets || {})) for (const p of m.positions) pos.push({ ...p, market: m.market });
   $("#posTable tbody").innerHTML = pos.map((p) => `<tr>
-    <td><b>${esc(p.symbol)}</b></td><td>${p.market === "crypto" ? "Kripto" : "BIST"}</td>
+    <td><b>${esc(p.symbol)}</b></td>
     <td>${nf(p.qty, 6)}</td><td>${smart(p.entry)}</td><td>${smart(p.price)}</td>
     <td>${smart(p.stop)}</td><td>${smart(p.target)}</td>
     <td class="${cls(p.pnl)}">${money(p.pnl)} <span class="small">(${pct(p.pnl_pct)})</span></td></tr>`).join("");
@@ -184,7 +184,7 @@ function renderGuard() {
   const cm = (state.markets || {}).crypto;
   $("#fngRisk").textContent = cm ? (cm.risk_multiplier < 1 ? `Kripto riski x${nf(cm.risk_multiplier)} (temkinli mod)` : "Kripto riski normal") : "";
   const ms = Object.values(state.markets || {});
-  $("#gStrategy").textContent = ms.map((m) => `${m.market === "crypto" ? "Kripto" : "BIST"}: ${STRAT[m.params.strategy_name] || m.params.strategy_name}`).join(" · ") || "—";
+  $("#gStrategy").textContent = ms.map((m) => `${STRAT[m.params.strategy_name] || m.params.strategy_name}`).join(" · ") || "—";
   const killed = ms.some((m) => m.protection.killed);
   const paused = ms.filter((m) => m.protection.paused);
   const pt = $("#gProtect");
@@ -213,7 +213,7 @@ function newsLi(n) {
 }
 
 function renderTrades() {
-  const rows = state.trades.map((t) => `<tr><td>${ts(t.ts)}</td><td>${t.market === "crypto" ? "Kripto" : "BIST"}</td>
+  const rows = state.trades.map((t) => `<tr><td>${ts(t.ts)}</td>
     <td>${t.mode === "live" ? "CANLI" : "paper"}</td><td><b>${esc(t.symbol)}</b></td>
     <td><span class="tag ${t.side === "buy" ? "buy" : "sell"}">${t.side === "buy" ? "AL" : "SAT"}</span></td>
     <td>${smart(t.price)}</td><td>${nf(t.qty, 6)}</td><td class="${cls(t.pnl)}">${t.side === "sell" ? money(t.pnl) : ""}</td><td>${esc(t.reason)}</td></tr>`);
@@ -222,13 +222,27 @@ function renderTrades() {
   $("#tradeEmpty").classList.toggle("hidden", !!rows.length);
 }
 
-function renderSignals() {
-  const rows = state.signals.map((s) => `<tr><td>${ts(s.ts)}</td><td><b>${esc(s.symbol)}</b></td>
-    <td><span class="tag ${s.action === "AL" ? "buy" : "sell"}">${esc(s.action)}</span></td>
-    <td>${smart(s.price)}</td><td>${s.stop ? smart(s.stop) : "—"}</td><td>${s.target ? smart(s.target) : "—"}</td><td>${esc(s.reason)}</td></tr>`);
-  $("#signalTable tbody").innerHTML = rows.join("");
-  $("#signalTable").classList.toggle("hidden", !rows.length);
-  $("#signalEmpty").classList.toggle("hidden", !!rows.length);
+function renderHistory() {
+  const d = state.dataset || {};
+  $("#dataBar").style.width = `${d.running ? d.progress : d.last ? 100 : 0}%`;
+  $("#dataMsg").textContent = d.running ? `İndiriliyor… ${d.message}` : d.last ? `Son güncelleme ${ago(d.last)} · ${d.message || ""}` : "Henüz indirilmedi.";
+  $("#dataBtn").disabled = !!d.running;
+  const tst = state.test_status || {};
+  $("#testBtn").disabled = !!tst.running || !!d.running;
+  const r = state.history_test;
+  $("#testMsg").textContent = tst.running ? "Test çalışıyor…" : tst.message || (r ? `Son test ${ago(r.ts)}` : "Henüz test yapılmadı.");
+  if (!r) { $("#testEmpty").classList.remove("hidden"); $("#testChart").classList.add("hidden"); $("#yearly").innerHTML = ""; return; }
+  $("#tRet").textContent = pct(r.getiri); $("#tRet").className = "kpi-value " + cls(r.getiri);
+  $("#tRange").textContent = `${r.baslangic} → ${r.bitis} · ${STRAT[r.strateji] || r.strateji}`;
+  $("#tBh").textContent = pct(r.al_tut); $("#tBh").className = "kpi-value " + cls(r.al_tut);
+  $("#tDd").textContent = `%${nf(r.max_dusus, 1)}`;
+  $("#tBhDd").textContent = `al ve tutta %${nf(r.al_tut_dusus, 1)}`;
+  $("#tTrades").textContent = r.islem;
+  $("#tWin").textContent = `kazanma %${nf(r.kazanma, 0)}`;
+  $("#testChart").classList.remove("hidden");
+  const drawn = drawLine($("#testChart"), r.egri || [], { axis: true });
+  $("#testEmpty").classList.toggle("hidden", drawn);
+  $("#yearly").innerHTML = Object.entries(r.yillik || {}).map(([y, v]) => `<div class="param"><b class="${cls(v)}">${pct(v)}</b><span>${esc(y)}</span></div>`).join("");
 }
 
 function renderNews() {
@@ -239,8 +253,8 @@ function renderNews() {
   $("#newsErrors").innerHTML = (state.news_errors || []).map((e) => `<div>⚠ ${esc(e)}</div>`).join("");
 }
 
-const PARAM_LABELS = { strategy_name: "Strateji", ema_fast: "Hızlı EMA", ema_slow: "Yavaş EMA", ema_trend: "Trend EMA", rsi_max_entry: "RSI üst sınır", bb_period: "Bollinger periyodu", bb_k: "Bollinger genişliği", rsi_low: "Dip RSI sınırı", donchian: "Kırılım mum sayısı", stop_atr: "Stop (ATR x)", take_profit_atr: "Kâr al (ATR x)", trailing_atr: "İz süren stop (ATR x)" };
-const PARAM_FOR = { trend: ["ema_fast", "ema_slow", "rsi_max_entry"], meanrev: ["bb_period", "bb_k", "rsi_low"], breakout: ["donchian", "rsi_max_entry"] };
+const PARAM_LABELS = { strategy_name: "Strateji", ema_fast: "Hızlı EMA", ema_slow: "Yavaş EMA", ema_trend: "Trend EMA", rsi_max_entry: "RSI üst sınır", bb_period: "Bollinger periyodu", bb_k: "Bollinger genişliği", rsi_low: "Dip RSI sınırı", donchian: "Kırılım mum sayısı", stop_atr: "Stop (ATR x)", regime_ensemble: "4 EMA oylaması", regime_band: "Rejim bandı", take_profit_atr: "Kâr al (ATR x)", trailing_atr: "İz süren stop (ATR x)" };
+const PARAM_FOR = { regime: ["regime_ensemble", "regime_band"], trend: ["ema_fast", "ema_slow", "rsi_max_entry"], meanrev: ["bb_period", "bb_k", "rsi_low"], breakout: ["donchian", "rsi_max_entry"] };
 function renderBrain() {
   const box = [];
   for (const m of Object.values(state.markets || {})) {
@@ -249,7 +263,11 @@ function renderBrain() {
     const keys = ["strategy_name", ...(PARAM_FOR[sn] || []), "ema_trend", "stop_atr", "take_profit_atr", "trailing_atr"];
     for (const k of keys) {
       const v = m.params[k];
-      const shown = k === "strategy_name" ? esc(STRAT[v] || v) : k === "trailing_atr" && !v ? "kapalı" : nf(v, Number.isInteger(v) ? 0 : 1);
+      const shown = k === "strategy_name" ? esc(STRAT[v] || v)
+        : k === "regime_ensemble" ? (v ? "açık" : "kapalı")
+        : k === "regime_band" ? `%${nf(v * 100, 1)}`
+        : k === "trailing_atr" && !v ? "kapalı"
+        : k === "take_profit_atr" && v >= 50 ? "hedef yok" : nf(v, Number.isInteger(v) ? 0 : 1);
       box.push(`<div class="param"><b>${shown}</b><span>${PARAM_LABELS[k] || esc(k)}</span></div>`);
     }
   }
@@ -273,7 +291,7 @@ function renderLogs() {
 function render() {
   if (!state) return;
   renderHeader();
-  ({ dashboard: renderDashboard, trades: renderTrades, signals: renderSignals, news: renderNews, brain: renderBrain, logs: renderLogs }[view] || (() => {}))();
+  ({ dashboard: renderDashboard, trades: renderTrades, history: renderHistory, news: renderNews, brain: renderBrain, logs: renderLogs }[view] || (() => {}))();
 }
 
 async function poll() {
@@ -291,7 +309,6 @@ function setPath(o, p, v) { const ks = p.split("."); let a = o; ks.slice(0, -1).
 
 function fillForm(s, secrets) {
   const form = $("#settingsForm");
-  $$("#marketSeg button").forEach((b) => b.classList.toggle("on", b.dataset.v === s.market));
   $$("[name]", form).forEach((el) => {
     let v = getPath(s, el.name);
     if (el.type === "checkbox") el.checked = !!v;
@@ -314,7 +331,7 @@ async function loadSettings() {
 function readForm() {
   const form = $("#settingsForm");
   const s = JSON.parse(JSON.stringify(settings.settings));
-  s.market = ($("#marketSeg button.on") || {}).dataset?.v || s.market;
+  s.market = "crypto";
   $$("[name]", form).forEach((el) => {
     const cur = getPath(s, el.name);
     let v;
@@ -367,9 +384,8 @@ function bind() {
     catch (e) { toast(e.message, true); }
     finally { b.disabled = false; }
   });
-  $$("#marketSeg button").forEach((b) => b.addEventListener("click", () => {
-    $$("#marketSeg button").forEach((x) => x.classList.toggle("on", x === b));
-  }));
+  $("#dataBtn").addEventListener("click", async () => { try { await call("sync_dataset"); toast("Veri seti indiriliyor, ilk sefer birkaç dakika sürebilir."); poll(); } catch (e) { toast(e.message, true); } });
+  $("#testBtn").addEventListener("click", async () => { try { await call("run_history_test"); toast("Geçmiş test başladı."); poll(); } catch (e) { toast(e.message, true); } });
   $("[name=mode]").addEventListener("change", (e) => $("#liveWarn").classList.toggle("hidden", e.target.value !== "live"));
   $("#settingsForm").addEventListener("submit", async (e) => {
     e.preventDefault();

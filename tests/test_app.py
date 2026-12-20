@@ -42,10 +42,13 @@ def test_optimized_params_used_only_when_auto():
     assert strategy_params(app, "crypto")["ema_fast"] == DEFAULTS["strategy"]["ema_fast"]
 
 
-def test_stock_market_never_live():
-    app = validate({"mode": "live", "market": "both"})
+def test_crypto_only_and_try_pairs():
+    app = validate({"mode": "live", "market": "both", "stock": {"symbols": ["THYAO"]}})
+    assert app["market"] == "crypto" and "stock" not in app
     assert engine_settings(app, {}, "crypto", None).is_live
-    assert not engine_settings(app, {}, "stock", None).is_live
+    assert all(x.endswith("_TRY") for x in DEFAULTS["crypto"]["symbols"])
+    with pytest.raises(ValueError):
+        validate({"crypto": {"symbols": ["BTC_USDT"]}})  # Binance TR'de USDT paritesi yok
 
 
 # --- haberler ------------------------------------------------------------------
@@ -58,8 +61,8 @@ def test_sentiment_tr_en():
 def test_detect_assets_avoids_false_positive():
     assert "BTC" in newsmod.detect_assets("Bitcoin rallies")
     assert "SOL" not in newsmod.detect_assets("Sol şeritte kaza", ["SOL_TRY"])
-    assert "#stock" in newsmod.detect_assets("Borsa İstanbul güne yükselişle başladı")
-    assert "THYAO" in newsmod.detect_assets("Türk Hava Yolları yeni uçak aldı")
+    assert "#crypto" in newsmod.detect_assets("Kripto piyasası güne yükselişle başladı")
+    assert "#stock" not in newsmod.detect_assets("Borsa İstanbul güne yükselişle başladı")
 
 
 def test_asset_sentiment_decay_and_market_weight():
@@ -130,7 +133,7 @@ def test_optimizer_returns_valid_params():
     data = {"X": synthetic(1500)}
     cur = dict(DEFAULTS["strategy"])
     res = optimizer.optimize(Settings(), data, cur, trials=12, seed=3)
-    assert res.params.get("strategy_name") in ("trend", "meanrev", "breakout")
+    assert res.params.get("strategy_name") in ("regime", "trend", "meanrev", "breakout")
     if res.params["strategy_name"] == "trend":
         assert res.params["ema_fast"] < res.params["ema_slow"]
     if not res.adopted:
@@ -157,8 +160,8 @@ def test_update_check(monkeypatch):
 
         def json(self):
             return {"tag_name": "v9.0.0", "body": "yenilikler",
-                    "assets": [{"name": "MoneyPrint.exe", "browser_download_url": "https://github.com/x.exe"},
-                               {"name": "MoneyPrint.exe.sha256", "browser_download_url": "https://github.com/x.sha"}]}
+                    "assets": [{"name": "MoneyPrint-Setup.exe", "browser_download_url": "https://github.com/x.exe"},
+                               {"name": "MoneyPrint-Setup.exe.sha256", "browser_download_url": "https://github.com/x.sha"}]}
 
     class S:
         def get(self, *a, **k):
@@ -175,23 +178,24 @@ def test_download_refuses_when_not_frozen():
 
 # --- servis ------------------------------------------------------------------------
 def test_service_end_to_end(tmp_path):
-    data = {"BTC_TRY": synthetic(1200, 1), "ETH_TRY": synthetic(1200, 2), "THYAO": synthetic(1200, 3)}
+    data = {"BTC_TRY": synthetic(1200, 1), "ETH_TRY": synthetic(1200, 2)}
     fetch = lambda sym, interval: data[sym]  # noqa: E731
-    svc = Service(str(tmp_path), fetchers={"crypto": fetch, "stock": fetch}, news_session=Sess())
-    svc.save_settings({"market": "both", "stock": {"symbols": ["THYAO"]},
+    svc = Service(str(tmp_path), fetchers={"crypto": fetch}, news_session=Sess())
+    svc.save_settings({"crypto": {"symbols": ["BTC_TRY", "ETH_TRY"]},
                        "news": {"rss": ["https://ok.test/rss"], "every_minutes": 999}})
     svc._build_runners()
     for r in svc.runners.values():
         r.tick()
     svc.refresh_news()
     st = svc.state()
-    assert set(st["markets"]) == {"crypto", "stock"}
+    assert set(st["markets"]) == {"crypto"}
+    assert st["markets"]["crypto"]["params"]["strategy_name"] == "regime"
     assert st["markets"]["crypto"]["prices"]["BTC_TRY"]["price"] > 0
     assert st["news"]
     assert (tmp_path / "settings.json").exists() and (tmp_path / "moneyprint.db").exists()
 
     svc._optimize_all()
-    assert svc.store.query("SELECT COUNT(*) AS n FROM optimizations")[0]["n"] == 2
+    assert svc.store.query("SELECT COUNT(*) AS n FROM optimizations")[0]["n"] == 1
     assert not svc.opt_status["running"]
 
 

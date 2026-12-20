@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import collections
 import logging
 from typing import Callable, Sequence
 
@@ -37,6 +38,7 @@ class Engine:
         self.pause_reason = ""
         self.killed = False  # büyük zararda kilit; elle açılır
         self.candle_ms = 3_600_000
+        self._dd_window: collections.deque = collections.deque()  # (ts, equity) düşüş freni penceresi
 
     def equity(self, cash: float | None = None) -> float:
         cash = self.broker.cash if cash is None else cash
@@ -57,8 +59,11 @@ class Engine:
         sign = "🟢" if pnl >= 0 else "🔴"
         self.notify(f"{sign} SAT {symbol} @ {fill.price:,.2f} | {reason} | K/Z: {pnl:+,.2f}")
 
-    def on_candles(self, symbol: str, candles: Sequence[Candle]) -> None:
-        """Bir sembol için en son KAPANMIŞ mum listesiyle çağrılır."""
+    def on_candles(self, symbol: str, candles: Sequence[Candle], signal=None) -> None:
+        """Bir sembol için en son KAPANMIŞ mum listesiyle çağrılır.
+
+        signal verilirse strateji tekrar hesaplanmaz (backtest hızlandırması).
+        """
         if not candles:
             return
         last = candles[-1]
@@ -69,6 +74,7 @@ class Engine:
         self.risk.update_day(eq, last.close_time)
         if not self.equity_curve or self.equity_curve[-1][0] != last.close_time:
             self.equity_curve.append((last.close_time, eq))
+            self._dd_window.append((last.close_time, eq))
 
         self._check_protections(eq, last.close_time)
 
@@ -76,7 +82,7 @@ class Engine:
         if pos:
             # İz süren stop: önceki mumların zirvesine göre stop yukarı çekilir (asla aşağı inmez)
             if self.s.trailing_atr > 0 and len(candles) > self.s.atr_period + 1:
-                a = atr(candles[:-1], self.s.atr_period)[-1]
+                a = atr(candles[-(self.s.atr_period * 3 + 2):-1], self.s.atr_period)[-1]
                 if a:
                     trail = candles[-2].high - self.s.trailing_atr * a
                     if trail > pos.stop_price and trail > pos.entry_price:
@@ -89,7 +95,10 @@ class Engine:
                 self._close(symbol, max(pos.take_profit, last.open), last.close_time, "kâr al")
                 return
 
-        signal = self.strategy.evaluate(candles, in_position=pos is not None)
+        if signal is None:
+            signal = self.strategy.evaluate(candles, in_position=pos is not None)
+        elif callable(signal):
+            signal = signal(pos is not None)
         if signal.action == "sell" and pos:
             self._close(symbol, signal.price, last.close_time, signal.reason)
         elif signal.action == "buy" and not pos:
@@ -138,9 +147,11 @@ class Engine:
             self._pause(now, f"son {s.stoploss_guard_lookback} mumda {len(self.stop_times)} stop oldu")
             self.stop_times.clear()
         if s.max_dd_pct > 0 and now >= self.paused_until:
-            window = [v for t, v in self.equity_curve if now - t <= s.max_dd_lookback * self.candle_ms]
-            if window:
-                peak = max(window)
+            horizon = s.max_dd_lookback * self.candle_ms
+            while self._dd_window and now - self._dd_window[0][0] > horizon:
+                self._dd_window.popleft()
+            if self._dd_window:
+                peak = max(v for _, v in self._dd_window)
                 if peak > 0 and (peak - equity) / peak >= s.max_dd_pct:
                     self._pause(now, f"son {s.max_dd_lookback} mumda %{(peak - equity) / peak * 100:.1f} düşüş")
 

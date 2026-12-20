@@ -76,15 +76,24 @@ def sma(values: Sequence[float], period: int) -> list[float | None]:
 
 
 def bollinger(values: Sequence[float], period: int = 20, k: float = 2.0):
-    """(orta, üst, alt) bant listeleri."""
-    mid = sma(values, period)
-    upper: list[float | None] = [None] * len(values)
-    lower: list[float | None] = [None] * len(values)
-    for i in range(period - 1, len(values)):
-        window = values[i - period + 1 : i + 1]
-        m = mid[i]
-        sd = (sum((v - m) ** 2 for v in window) / period) ** 0.5
-        upper[i], lower[i] = m + k * sd, m - k * sd
+    """(orta, üst, alt) bant listeleri. Kayan toplamlarla O(n)."""
+    n = len(values)
+    mid: list[float | None] = [None] * n
+    upper: list[float | None] = [None] * n
+    lower: list[float | None] = [None] * n
+    if period <= 0 or n < period:
+        return mid, upper, lower
+    s1 = sum(values[:period])
+    s2 = sum(v * v for v in values[:period])
+    for i in range(period - 1, n):
+        if i >= period:
+            old, new = values[i - period], values[i]
+            s1 += new - old
+            s2 += new * new - old * old
+        m = s1 / period
+        var = max(s2 / period - m * m, 0.0)
+        sd = var ** 0.5
+        mid[i], upper[i], lower[i] = m, m + k * sd, m - k * sd
     return mid, upper, lower
 
 

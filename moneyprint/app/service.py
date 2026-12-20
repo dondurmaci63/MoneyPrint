@@ -20,12 +20,12 @@ from . import news as newsmod
 from . import optimizer
 from . import secure
 from .settings import DEFAULTS, SECRET_DEFAULTS, STRATEGY_KEYS, deep_merge, engine_settings, strategy_params, validate
-from .stocks import fetch_bist
+from . import dataset, history_test
 from .storage import DataStore
 
 log = logging.getLogger("moneyprint")
 
-MARKET_NAMES = {"crypto": "Kripto (Binance TR)", "stock": "Borsa İstanbul (Midas sinyal)"}
+MARKET_NAMES = {"crypto": "Kripto (Binance TR)"}
 
 
 class MarketRunner:
@@ -62,19 +62,11 @@ class MarketRunner:
 
     # --- olaylar ---------------------------------------------------------------
     def _notify(self, msg: str) -> None:
-        if self.market == "stock":
-            msg = msg.replace("🔵 AL", "📈 MIDAS'TA AL").replace("🟢 SAT", "📉 MIDAS'TA SAT") \
-                     .replace("🔴 SAT", "📉 MIDAS'TA SAT")
-        self.notify(f"[{MARKET_NAMES[self.market]}] {msg}")
+        self.notify(msg)
 
     def _on_event(self, kind: str, d: dict) -> None:
         if kind == "trade":
             self.store.add_trade(self.market, self.mode, d)
-            if self.market == "stock":
-                pos = self.engine.positions.get(d["symbol"])
-                self.store.add_signal(self.market, d["symbol"], "AL" if d["side"] == "buy" else "SAT",
-                                      d["price"], pos.stop_price if pos else 0.0,
-                                      pos.take_profit if pos else 0.0, d["reason"], d["ts"])
 
     def save(self) -> None:
         b = self.engine.broker
@@ -111,11 +103,9 @@ class MarketRunner:
     def fetch(self, symbol: str, initial: bool) -> list:
         if self._fetch:
             return self._fetch(symbol, self.settings.interval)
-        if self.market == "crypto":
-            if initial:
-                return fetch_history(self.client, symbol, self.settings.interval, 2000)
-            return self.client.klines(symbol, self.settings.interval, limit=400)
-        return fetch_bist(symbol, self.settings.interval)
+        if initial:
+            return fetch_history(self.client, symbol, self.settings.interval, 2000)
+        return self.client.klines(symbol, self.settings.interval, limit=400)
 
     def tick(self) -> None:
         now_ms = int(time.time() * 1000)
@@ -160,7 +150,10 @@ class MarketRunner:
         for sym, cs in self.candles.items():
             if cs:
                 last = e.last_prices.get(sym, cs[-1].close)
-                ref = cs[-24].close if len(cs) >= 24 else cs[0].close
+                # 24 saat önceki kapanış (mum aralığından bağımsız)
+                span = max(cs[-1].close_time - cs[-2].close_time, 1) if len(cs) > 1 else 3_600_000
+                back = max(1, min(len(cs) - 1, round(86_400_000 / span)))
+                ref = cs[-1 - back].close if len(cs) > back else cs[0].close
                 prices[sym] = {"price": last, "change24": (last / ref - 1) * 100,
                                "chart": [round(c.close, 6) for c in cs[-120:]]}
         budget = self.settings.initial_capital
@@ -178,7 +171,7 @@ class MarketRunner:
 
 
 class Service:
-    def __init__(self, folder: str, fetchers: dict | None = None, news_session=None):
+    def __init__(self, folder: str, fetchers: dict | None = None, news_session=None, dataset_session=None):
         self.store = DataStore(folder)
         self.app = validate(self.store.read_json("settings.json", {}))
         stored = self.store.read_json("secrets.json", {})
@@ -194,6 +187,7 @@ class Service:
         self._lock = threading.RLock()
         self._fetchers = fetchers or {}
         self._news_session = news_session
+        self._dataset_session = dataset_session
         self.news_cache: list[dict] = []
         self.news_errors: list[str] = []
         self.last_news = 0.0
@@ -201,6 +195,10 @@ class Service:
         self.last_refresh = 0.0
         self.fear_greed: dict | None = self.store.read_json("fear_greed.json", None)
         self.opt_status = {"running": False, "progress": 0, "message": "henüz çalışmadı"}
+        self.dataset_status = {"running": False, "progress": 0, "message": "", "last": 0}
+        self.dataset_status["last"] = int(self.store.read_json("veri_seti_durum.json", {}).get("last", 0))
+        self.test_status = {"running": False, "message": ""}
+        self.last_test = self.store.read_json("reports/gecmis_test.json", None)
         self._telegram = TelegramNotifier()
         self._attach_log_handler()
 
@@ -261,8 +259,7 @@ class Service:
         return market_data.risk_multiplier(self.fear_greed.get("value"))
 
     def markets(self) -> list[str]:
-        m = self.app["market"]
-        return ["crypto", "stock"] if m == "both" else [m]
+        return ["crypto"]
 
     def sentiment_for(self, market: str) -> Callable[[str], float] | None:
         if not (self.app["news"]["enabled"] and self.app["news"]["use_filter"]):
@@ -285,6 +282,8 @@ class Service:
             self._stop.clear()
             self._thread = threading.Thread(target=self._loop, name="moneyprint-loop", daemon=True)
             self._thread.start()
+        if time.time() - self.dataset_status.get("last", 0) > 24 * 3600 and not self._fetchers:
+            self.sync_dataset_async()  # günde bir 5 yıllık veri setini tamamla
         modes = ", ".join(f"{MARKET_NAMES[m]}: {'CANLI' if r.mode == 'live' else 'paper'}"
                           for m, r in self.runners.items())
         self.notify(f"▶️ MoneyPrint başladı ({modes})")
@@ -312,7 +311,7 @@ class Service:
                 if self.app["news"]["enabled"] and now - self.last_news >= self.app["news"]["every_minutes"] * 60:
                     self.refresh_news()
                 for m, r in list(self.runners.items()):
-                    every = 30 if m == "crypto" else 300
+                    every = 30
                     if now - last_market.get(m, 0) >= every:
                         last_market[m] = now
                         r.tick()
@@ -345,6 +344,58 @@ class Service:
         log.info("Veri yenilendi: %d mum", result["candles"])
         return result
 
+    # --- 5 yıllık veri seti ve geçmiş test ------------------------------------------------
+    def sync_dataset_async(self) -> bool:
+        if self.dataset_status["running"]:
+            return False
+        self.dataset_status.update(running=True, progress=0, message="başladı")
+        threading.Thread(target=self._sync_dataset, name="moneyprint-data", daemon=True).start()
+        return True
+
+    def _sync_dataset(self) -> None:
+        try:
+            syms = self.app["crypto"]["symbols"]
+
+            def prog(i, n, label):
+                self.dataset_status.update(progress=int(i / n * 100), message=f"indiriliyor: {label}")
+
+            data = dataset.download(self.store.folder, syms, months=60, session=self._dataset_session,
+                                    progress=prog)
+            n = 0
+            for sym, cs in data.items():
+                self.store.save_candles("crypto", sym, "1h", cs)
+                daily = dataset.aggregate_daily(cs)
+                self.store.save_candles("crypto", sym, "1d", daily)
+                n += len(cs)
+            self.dataset_status.update(last=int(time.time()), message=f"{n:,} saatlik mum hazır".replace(",", "."))
+            self.store.write_json("veri_seti_durum.json", {"last": self.dataset_status["last"], "mumlar": n})
+            log.info("Veri seti güncellendi: %d saatlik mum", n)
+        except Exception as exc:  # noqa: BLE001
+            self.dataset_status["message"] = f"hata: {exc}"
+            log.error("Veri seti hatası: %s", traceback.format_exc(limit=3))
+        finally:
+            self.dataset_status.update(running=False, progress=100)
+
+    def run_history_test_async(self) -> bool:
+        if self.test_status["running"]:
+            return False
+        self.test_status = {"running": True, "message": "çalışıyor"}
+        threading.Thread(target=self._history_test, name="moneyprint-test", daemon=True).start()
+        return True
+
+    def _history_test(self) -> None:
+        try:
+            s = engine_settings(self.app, self.secrets, "crypto")
+            data = {sym: self.store.load_candles("crypto", sym, s.interval, 100_000) for sym in s.symbols}
+            res = history_test.run(s, data)
+            self.last_test = res
+            self.store.write_json("reports/gecmis_test.json", res)
+            self.test_status = {"running": False,
+                                "message": f"bot %{res['getiri']:.1f} / al-tut %{res['al_tut']:.1f}"}
+            log.info("Geçmiş test bitti: bot %.1f%%, al-tut %.1f%%", res["getiri"], res["al_tut"])
+        except Exception as exc:  # noqa: BLE001
+            self.test_status = {"running": False, "message": f"hata: {exc}"}
+
     # --- acil durumlar ------------------------------------------------------------------
     def panic(self) -> int:
         """Acil durdur: tüm pozisyonları kapat ve botu durdur."""
@@ -362,7 +413,7 @@ class Service:
             r.engine.paused_until = 0
             r.engine.pause_reason = ""
             r.save()
-        for m in ("crypto", "stock"):
+        for m in ("crypto",):
             for mode in ("paper", "live"):
                 name = f"state_{m}_{mode}.json"
                 st = self.store.read_json(name, None)
@@ -375,7 +426,7 @@ class Service:
     # --- haberler ------------------------------------------------------------------
     def refresh_news(self) -> int:
         self.last_news = time.time()
-        symbols = self.app["crypto"]["symbols"] + self.app["stock"]["symbols"]
+        symbols = self.app["crypto"]["symbols"]
         items, errors = newsmod.collect_all(self.app["news"], symbols, self._news_session)
         added = self.store.save_news(items)
         self.news_errors = errors
@@ -433,7 +484,6 @@ class Service:
             for s in self.app[m]["symbols"]:
                 sentiments[s] = round(newsmod.asset_sentiment(self.news_cache, s, m), 3)
         trades = self.store.query("SELECT * FROM trades ORDER BY id DESC LIMIT 50")
-        signals = self.store.query("SELECT * FROM signals ORDER BY id DESC LIMIT 30")
         opts = self.store.query("SELECT * FROM optimizations ORDER BY id DESC LIMIT 10")
         eq = self.store.query("SELECT ts, market, value FROM equity WHERE ts>=? ORDER BY ts",
                               (int(time.time()) - 30 * 86400,))
@@ -445,7 +495,6 @@ class Service:
             "mode": self.app["mode"],
             "markets": markets,
             "trades": trades,
-            "signals": signals,
             "news": self.news_cache[:60],
             "news_errors": self.news_errors[:10],
             "sentiments": sentiments,
@@ -456,6 +505,9 @@ class Service:
                       "realized": sum(t["pnl"] for t in closed)},
             "logs": list(self.logs)[-80:],
             "fear_greed": self.fear_greed,
+            "dataset": self.dataset_status,
+            "history_test": self.last_test,
+            "test_status": self.test_status,
             "last_refresh": int(self.last_refresh),
             "secure_keys": secure.available(),
             "folder": self.store.folder,

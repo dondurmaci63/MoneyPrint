@@ -2,24 +2,39 @@
 
 # MoneyPrint 🖨️💸
 
-Kripto (Binance TR) ve Borsa İstanbul için risk yönetimli al-sat uygulaması. Kriptoda otomatik işlem yapar, borsada Midas için sinyal üretir. Önce **paper trading** (sahte para) ile denenir, sonuçlar iyiyse küçük bütçeyle canlıya geçilir.
+Binance TR için risk yönetimli, otomatik kripto al-sat uygulaması. Önce **paper trading** (sahte para) ile denenir, sonuçlar iyiyse küçük bütçeyle canlıya geçilir.
 
-## Masaüstü uygulaması (1.0)
+## Kurulum (Windows)
 
-1. [Releases](https://github.com/dondurmaci63/MoneyPrint/releases/latest) sayfasından `MoneyPrint.exe`'yi indir ve çift tıkla.
-2. Sol menüden **Ayarlar**'a gir: Kripto / Borsa / İkisi seç, bütçeyi ve riski ayarla, **Kaydet**.
-3. Sağ üstteki **▶ Başlat**'a bas.
+1. [Releases](https://github.com/dondurmaci63/MoneyPrint/releases/latest) sayfasından `MoneyPrint-Setup.exe`'yi indir ve çift tıkla. Yönetici izni gerekmez; masaüstüne kısayol koyar ve uygulamayı açar.
+2. Sağ üstteki **▶ Başlat**'a bas. Varsayılan ayarlar 5 yıllık testten seçildi, değiştirmen gerekmez.
+3. Sonraki sürümlerde sol altta **Tek tıkla güncelle** çıkar: indirir, doğrular (SHA-256), sessizce kurar ve uygulamayı yeniden açar.
 
-- **Panel:** toplam değer, kâr/zarar, portföy grafiği, fiyatlar, haber havası, açık pozisyonlar.
-- **Midas sinyalleri:** BIST için AL/SAT sinyalleri (emri Midas'ta sen verirsin).
-- **Haberler:** internet (RSS), YouTube kanalları ve herkese açık Telegram kanallarından toplanır, olumlu/olumsuz puanlanır. Olumsuz haberde alım yapılmaz.
-- **Akıllı ayar:** biriken veriyle strateji ayarlarını düzenli olarak dener; yeni ayar sadece görmediği son dönemde de daha iyiyse benimsenir.
-- **Tek tıkla güncelleme:** yeni sürüm çıkınca sol altta "Tek tıkla güncelle" butonu çıkar.
-- **Veri klasörü:** fiyatlar, haberler, işlemler, analizler ve ayarlar seçtiğin klasörde (`moneyprint.db`, `settings.json`, `logs/`). Varsayılan: Masaüstü\binance.
+> 1.0'daki tek dosya `MoneyPrint.exe` bazı bilgisayarlarda "Failed to load Python DLL" hatası verdi. 1.2'den itibaren uygulama klasör halinde kurulur, bu hata oluşmaz.
+
+- **Panel:** toplam değer, kâr/zarar, portföy grafiği, fiyatlar, haber havası, açık pozisyonlar, Korku & Açgözlülük.
+- **Geçmiş test:** Binance'in resmi arşivinden (data.binance.vision) son 5 yılın saatlik verisini veri klasörüne indirir (`veri_seti/`) ve mevcut ayarlarla sanal işlem yapar; "al ve tut" ile karşılaştırır.
+- **Haberler:** internet (RSS), YouTube ve herkese açık Telegram kanallarından toplanır, olumlu/olumsuz puanlanır.
+- **Akıllı ayar:** biriken veriyle 4 stratejiyi (rejim takibi, trend, dipten dönüş, kırılım) dener; yeni ayar ancak görmediği dönemlerin çoğunda da daha iyiyse benimsenir.
+- **Veri klasörü:** fiyatlar, veri seti, haberler, işlemler, raporlar ve ayarlar seçtiğin klasörde. Varsayılan: Masaüstü\binance.
+
+Binance TR'de yalnızca TL pariteleri var (BTC_TRY, ETH_TRY ...). Varsayılan: BTC, ETH, SOL, XRP, AVAX, BNB.
+
+## 5 yıllık test (1.2)
+
+6 TL paritesi, Binance arşivi, komisyon %0.1 + kayma %0.05, 2022-06 → 2026-11:
+
+| | Getiri (TL) | En büyük düşüş |
+|---|---|---|
+| 1.1 (saatlik, kısa vade, aylık optimizasyon) | -30% | 35% |
+| **1.2 rejim takibi (günlük, 4 EMA oylaması)** | **+323%** | **39%** |
+| Al ve tut (eşit ağırlık) | +522% | 59% |
+
+Sonuç: kısa vadeli al-sat komisyon sonrası zarar etti. Uzun vadeli rejim takibi piyasaya yakın kazanç sağlarken büyük düşüşlerde nakde geçip kaybı azalttı. Ama yükselişlerin başını kaçırdığı için al-tuttan geride kaldı. TL'nin değer kaybı da getirinin bir kısmını açıklıyor. Geçmiş sonuç gelecek garantisi değildir.
 
 Kaynak koddan çalıştırmak için: `pip install -r requirements-app.txt` ve `python MoneyPrint.pyw`.
 
-Yeni sürüm yayınlamak: `moneyprint/__init__.py` içindeki sürümü artır ve main'e birleştir. GitHub Actions exe'yi derleyip o sürüm için Release oluşturur; uygulama da "Tek tıkla güncelle" butonunu gösterir.
+Yeni sürüm yayınlamak: `moneyprint/__init__.py` içindeki sürümü artır ve main'e birleştir. GitHub Actions kurulum dosyasını derler, kurup açılışını test eder ve o sürüm için Release oluşturur.
 
 ## Komut satırı botu
 
@@ -88,12 +103,14 @@ pytest
 - [x] Binance TR istemcisi, strateji, risk yönetimi, backtest, paper trading, Telegram
 - [x] Masaüstü uygulaması, tek tıkla güncelleme
 - [x] Haber takibi (web, YouTube, Telegram) ve duygu puanlama
-- [x] BIST için Midas sinyalleri
 - [x] Otomatik ayar optimizasyonu
 - [x] 1.1: 3 strateji (trend, dipten dönüş, kırılım) ve otomatik strateji seçimi
 - [x] 1.1: korumalar (stop serisi molası, düşüş freni, satış sonrası bekleme, acil kilit), iz süren stop
 - [x] 1.1: çok dönemli ileriye dönük test ile optimizasyon
 - [x] 1.1: saat başı veri yenileme, Korku & Açgözlülük endeksi ([Alternative.me](https://alternative.me/crypto/fear-and-greed-index/))
 - [x] 1.1: Windows şifrelemesiyle saklanan API anahtarları, SHA-256 doğrulamalı güncelleme, emir tutarı sınırı, acil durdur
+- [x] 1.2: sadece Binance TR kripto (Midas/BIST kaldırıldı), TL pariteleri
+- [x] 1.2: rejim takibi stratejisi (varsayılan), 5 yıllık veri seti, uygulama içi geçmiş test
+- [x] 1.2: Windows kurulum dosyası ve sessiz tek tık güncelleme
 - [ ] X (Twitter) kaynağı (ücretli API gerekiyor)
 - [ ] Yapay zekâ ile daha derin haber analizi

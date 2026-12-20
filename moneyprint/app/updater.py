@@ -1,4 +1,5 @@
-"""Tek tıkla güncelleme: GitHub Releases'teki en son MoneyPrint.exe'yi indirip kendini yeniler."""
+"""Tek tıkla güncelleme: GitHub Releases'teki en son kurulum dosyasını (MoneyPrint-Setup.exe) indirir,
+SHA-256 ile doğrular ve sessizce kurup uygulamayı yeniden açar."""
 
 from __future__ import annotations
 
@@ -14,8 +15,8 @@ from .. import __version__
 
 REPO = "dondurmaci63/MoneyPrint"
 LATEST_URL = f"https://api.github.com/repos/{REPO}/releases/latest"
-ASSET_NAME = "MoneyPrint.exe"
-HASH_NAME = "MoneyPrint.exe.sha256"
+ASSET_NAME = "MoneyPrint-Setup.exe"
+HASH_NAME = "MoneyPrint-Setup.exe.sha256"
 ALLOWED_PREFIX = f"https://github.com/{REPO}/releases/download/"
 
 
@@ -80,37 +81,38 @@ def file_sha256(path: str) -> str:
 
 
 def download_and_restart(url: str, sha_url: str, progress=None, session=None) -> str:
-    """Yeni exe'yi indirir, SHA-256 ile doğrular, küçük bir betikle eskisinin yerine koyar ve yeniden açar."""
+    """Kurulum dosyasını indirir, SHA-256 ile doğrular; uygulama kapanınca sessizce kurar.
+    Kurulum bitince uygulama kendiliğinden yeniden açılır (Inno Setup [Run] adımı)."""
     if not is_frozen():
         raise RuntimeError("Uygulama kaynak koddan çalışıyor; güncelleme için 'git pull' yeterli.")
     verify_url(url)
     want = expected_hash(sha_url, session)
-    exe = sys.executable
     sess = session or requests
-    new_path = exe + ".new"
+    folder = tempfile.mkdtemp(prefix="moneyprint_update_")
+    setup = os.path.join(folder, ASSET_NAME)
     with sess.get(url, stream=True, timeout=60) as r:
         r.raise_for_status()
         total = int(r.headers.get("content-length") or 0)
         done = 0
-        with open(new_path, "wb") as f:
+        with open(setup, "wb") as f:
             for chunk in r.iter_content(chunk_size=1 << 16):
                 f.write(chunk)
                 done += len(chunk)
                 if progress and total:
                     progress(done, total)
-    if os.path.getsize(new_path) < 1_000_000 or file_sha256(new_path) != want:
-        os.remove(new_path)
+    if os.path.getsize(setup) < 1_000_000 or file_sha256(setup) != want:
+        os.remove(setup)
         raise RuntimeError("İndirilen dosya doğrulanamadı (SHA-256 uyuşmuyor), güncelleme iptal edildi.")
 
-    bat = os.path.join(tempfile.gettempdir(), "moneyprint_update.bat")
+    bat = os.path.join(folder, "moneyprint_update.bat")
     with open(bat, "w", encoding="utf-8") as f:
         f.write(
             "@echo off\r\n"
             f"set PID={os.getpid()}\r\n"
             ":wait\r\n"
             'tasklist /FI "PID eq %PID%" | find "%PID%" >nul && (timeout /t 1 >nul & goto wait)\r\n'
-            f'move /Y "{new_path}" "{exe}" >nul\r\n'
-            f'start "" "{exe}"\r\n'
+            f'"{setup}" /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /CLOSEAPPLICATIONS\r\n'
+            f'del "{setup}"\r\n'
             'del "%~f0"\r\n'
         )
     subprocess.Popen(["cmd", "/c", bat], creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))

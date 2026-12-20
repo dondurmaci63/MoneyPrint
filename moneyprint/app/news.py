@@ -56,14 +56,11 @@ ASSET_KEYWORDS = {
     "BTC": ["bitcoin", "btc"], "ETH": ["ethereum", "eth", "ether"], "SOL": ["solana"],
     "XRP": ["xrp", "ripple"], "BNB": ["bnb", "binance coin"], "AVAX": ["avalanche", "avax"],
     "DOGE": ["dogecoin", "doge"], "ADA": ["cardano"],
-    "THYAO": ["thyao", "thy", "türk hava yolları", "turkish airlines"], "ASELS": ["asels", "aselsan"],
-    "BIMAS": ["bimas", "bim"], "KCHOL": ["kchol", "koç holding"], "TUPRS": ["tuprs", "tüpraş"],
-    "SISE": ["sise", "şişecam"], "EREGL": ["eregl", "ereğli", "erdemir"], "AKBNK": ["akbnk", "akbank"],
-    "GARAN": ["garan", "garanti bbva"], "SAHOL": ["sahol", "sabancı"], "FROTO": ["froto", "ford otosan"],
+    "TRX": ["tron", "trx"], "LINK": ["chainlink"], "DOT": ["polkadot"], "LTC": ["litecoin", "ltc"],
+    "USDT": ["tether", "usdt"],
 }
 MARKET_KEYWORDS = {
     "crypto": ["crypto", "kripto", "bitcoin", "altcoin", "blockchain", "stablecoin"],
-    "stock": ["borsa", "bist", "borsa istanbul", "hisse", "endeks", "xu100"],
 }
 
 

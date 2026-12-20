@@ -2,7 +2,8 @@ name: Windows uygulaması
 
 # PR'da: exe'nin derlendiğini doğrular ve indirilebilir dosya olarak ekler.
 # main'e birleşince: moneyprint/__init__.py'deki sürüm için Release yoksa oluşturur.
-# Uygulamadaki "Tek tıkla güncelle" bu Release'teki MoneyPrint.exe'yi indirir.
+# Çıktı: MoneyPrint-Setup.exe (klasör halinde kurulum; tek dosya exe'deki python312.dll hatası olmaz).
+# Uygulamadaki "Tek tıkla güncelle" bu Release'teki MoneyPrint-Setup.exe'yi indirip sessizce kurar.
 on:
   pull_request:
   push:
@@ -39,32 +40,53 @@ jobs:
           else
             echo "exists=false" >> "$GITHUB_OUTPUT"
           fi
-      - name: Exe derle
+      - name: Uygulamayı derle (klasör halinde)
         run: >
-          pyinstaller --noconfirm --onefile --windowed --name MoneyPrint
+          pyinstaller --noconfirm --onedir --windowed --name MoneyPrint
           --icon assets/logo.ico
           --add-data "moneyprint/app/web;moneyprint/app/web"
           --collect-submodules moneyprint
           MoneyPrint.pyw
-      - name: Exe açılıyor mu (duman testi)
+      - name: Inno Setup
         shell: pwsh
         run: |
-          $p = Start-Process dist\MoneyPrint.exe -PassThru
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) { choco install innosetup -y --no-progress }
+          if (-not (Test-Path $iscc)) { Write-Error "ISCC bulunamadı"; exit 1 }
+          "ISCC=$iscc" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+      - name: Kurulum dosyası oluştur
+        shell: pwsh
+        run: |
+          $v = "${{ steps.ver.outputs.tag }}".TrimStart("v")
+          & $env:ISCC "/DMyAppVersion=$v" installer\MoneyPrint.iss
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Get-Item dist\MoneyPrint-Setup.exe
+      - name: Kurulum ve açılış testi
+        shell: pwsh
+        run: |
+          $p = Start-Process dist\MoneyPrint-Setup.exe -ArgumentList "/VERYSILENT","/SUPPRESSMSGBOXES","/NORESTART" -PassThru -Wait
+          if ($p.ExitCode -ne 0) { Write-Error "Kurulum hata verdi: $($p.ExitCode)"; exit 1 }
+          Start-Sleep -Seconds 3
+          Get-Process MoneyPrint -ErrorAction SilentlyContinue | Stop-Process -Force
+          $exe = Join-Path $env:LOCALAPPDATA "Programs\MoneyPrint\MoneyPrint.exe"
+          if (-not (Test-Path $exe)) { Write-Error "Kurulan exe bulunamadı: $exe"; exit 1 }
+          $app = Start-Process $exe -PassThru
           Start-Sleep -Seconds 20
-          if ($p.HasExited -and $p.ExitCode -ne 0) { Write-Error "Uygulama hata koduyla kapandı: $($p.ExitCode)"; exit 1 }
-          if (-not $p.HasExited) { Stop-Process -Id $p.Id -Force }
+          if ($app.HasExited -and $app.ExitCode -ne 0) { Write-Error "Uygulama hata koduyla kapandı: $($app.ExitCode)"; exit 1 }
+          if (-not $app.HasExited) { Stop-Process -Id $app.Id -Force }
+          Write-Output "Kurulum ve açılış başarılı"
       - name: SHA-256 doğrulama dosyası
         shell: pwsh
         run: |
-          $h = (Get-FileHash dist\MoneyPrint.exe -Algorithm SHA256).Hash.ToLower()
-          Set-Content -Path dist\MoneyPrint.exe.sha256 -Value "$h  MoneyPrint.exe" -NoNewline -Encoding ascii
-          Get-Content dist\MoneyPrint.exe.sha256
+          $h = (Get-FileHash dist\MoneyPrint-Setup.exe -Algorithm SHA256).Hash.ToLower()
+          Set-Content -Path dist\MoneyPrint-Setup.exe.sha256 -Value "$h  MoneyPrint-Setup.exe" -NoNewline -Encoding ascii
+          Get-Content dist\MoneyPrint-Setup.exe.sha256
       - uses: actions/upload-artifact@v4
         with:
-          name: MoneyPrint-exe
+          name: MoneyPrint-Setup
           path: |
-            dist/MoneyPrint.exe
-            dist/MoneyPrint.exe.sha256
+            dist/MoneyPrint-Setup.exe
+            dist/MoneyPrint-Setup.exe.sha256
       - name: Release yayınla
         if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.ver.outputs.exists == 'false'
         uses: softprops/action-gh-release@v2
@@ -73,7 +95,7 @@ jobs:
           name: MoneyPrint ${{ steps.ver.outputs.tag }}
           target_commitish: ${{ github.sha }}
           files: |
-            dist/MoneyPrint.exe
-            dist/MoneyPrint.exe.sha256
+            dist/MoneyPrint-Setup.exe
+            dist/MoneyPrint-Setup.exe.sha256
           generate_release_notes: true
           make_latest: true
