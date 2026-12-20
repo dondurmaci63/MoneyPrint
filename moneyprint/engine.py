@@ -8,7 +8,8 @@ from typing import Callable, Sequence
 from .config import Settings
 from .models import Candle, Position, Trade
 from .risk import RiskManager
-from .strategy import TrendStrategy
+from .indicators import atr
+from .strategy import make_strategy
 
 log = logging.getLogger("moneyprint")
 
@@ -19,7 +20,7 @@ class Engine:
                  on_event: Callable[[str, dict], None] | None = None):
         self.s = settings
         self.broker = broker
-        self.strategy = TrendStrategy(settings)
+        self.strategy = make_strategy(settings)
         self.risk = RiskManager(settings)
         self.positions: dict[str, Position] = {}
         self.trades: list[Trade] = []
@@ -29,6 +30,13 @@ class Engine:
         self.sentiment = sentiment
         self.on_event = on_event or (lambda kind, data: None)
         self.equity_curve: list[tuple[int, float]] = []
+        # Korumalar
+        self.last_exit: dict[str, int] = {}  # sembol -> son satış zamanı (ms)
+        self.stop_times: list[int] = []  # stop-loss zamanları (ms)
+        self.paused_until = 0  # ms; bu zamana kadar yeni alış yok
+        self.pause_reason = ""
+        self.killed = False  # büyük zararda kilit; elle açılır
+        self.candle_ms = 3_600_000
 
     def equity(self, cash: float | None = None) -> float:
         cash = self.broker.cash if cash is None else cash
@@ -38,6 +46,9 @@ class Engine:
     def _close(self, symbol: str, price: float, ts: int, reason: str) -> None:
         pos = self.positions.pop(symbol)
         fill = self.broker.sell(symbol, pos.qty, price)
+        self.last_exit[symbol] = ts
+        if reason == "stop-loss":
+            self.stop_times.append(ts)
         pnl = fill.quote - pos.cost
         trade = Trade(symbol, pos.qty, pos.entry_price, fill.price, pos.opened_at, ts, pnl, reason)
         self.trades.append(trade)
@@ -51,6 +62,7 @@ class Engine:
         if not candles:
             return
         last = candles[-1]
+        self.candle_ms = max(last.close_time - last.open_time + 1, 60_000)
         self.last_prices[symbol] = last.close
         cash = self.broker.cash  # canlıda tek API çağrısı
         eq = self.equity(cash)
@@ -58,8 +70,17 @@ class Engine:
         if not self.equity_curve or self.equity_curve[-1][0] != last.close_time:
             self.equity_curve.append((last.close_time, eq))
 
+        self._check_protections(eq, last.close_time)
+
         pos = self.positions.get(symbol)
         if pos:
+            # İz süren stop: önceki mumların zirvesine göre stop yukarı çekilir (asla aşağı inmez)
+            if self.s.trailing_atr > 0 and len(candles) > self.s.atr_period + 1:
+                a = atr(candles[:-1], self.s.atr_period)[-1]
+                if a:
+                    trail = candles[-2].high - self.s.trailing_atr * a
+                    if trail > pos.stop_price and trail > pos.entry_price:
+                        pos.stop_price = trail
             # Stop ve kâr al: mumun düşük/yüksek değerine göre (stop önce, temkinli varsayım)
             if last.low <= pos.stop_price:
                 self._close(symbol, min(pos.stop_price, last.open), last.close_time, "stop-loss")
@@ -72,6 +93,11 @@ class Engine:
         if signal.action == "sell" and pos:
             self._close(symbol, signal.price, last.close_time, signal.reason)
         elif signal.action == "buy" and not pos:
+            blocked = self._entry_block(symbol, last.close_time)
+            if blocked:
+                log.info("%s alış sinyali atlandı: %s", symbol, blocked)
+                self.on_event("skip", {"symbol": symbol, "reason": blocked, "ts": last.close_time})
+                return
             if self.sentiment is not None:
                 score = self.sentiment(symbol)
                 if score < self.s.news_min_score:
@@ -97,6 +123,52 @@ class Engine:
                 f"🔵 AL {symbol} @ {fill.price:,.2f} | adet {fill.qty:.6f} | stop {signal.stop_price:,.2f}"
                 f" | hedef {signal.take_profit:,.2f} | {signal.reason}"
             )
+
+    # --- korumalar ---------------------------------------------------------------
+    def _check_protections(self, equity: float, now: int) -> None:
+        s = self.s
+        budget = s.initial_capital
+        if not self.killed and budget > 0 and s.kill_drawdown > 0 and equity <= budget * (1 - s.kill_drawdown):
+            self.killed = True
+            self.notify(f"🛑 Acil kilit: değer bütçenin %{s.kill_drawdown * 100:.0f} altına indi. "
+                        "Bot yeni işlem açmıyor, ayarlardan kilidi açman gerekiyor.")
+        lookback = s.stoploss_guard_lookback * self.candle_ms
+        self.stop_times = [t for t in self.stop_times if now - t <= lookback]
+        if s.stoploss_guard_count > 0 and len(self.stop_times) >= s.stoploss_guard_count and now >= self.paused_until:
+            self._pause(now, f"son {s.stoploss_guard_lookback} mumda {len(self.stop_times)} stop oldu")
+            self.stop_times.clear()
+        if s.max_dd_pct > 0 and now >= self.paused_until:
+            window = [v for t, v in self.equity_curve if now - t <= s.max_dd_lookback * self.candle_ms]
+            if window:
+                peak = max(window)
+                if peak > 0 and (peak - equity) / peak >= s.max_dd_pct:
+                    self._pause(now, f"son {s.max_dd_lookback} mumda %{(peak - equity) / peak * 100:.1f} düşüş")
+
+    def _pause(self, now: int, reason: str) -> None:
+        self.paused_until = now + self.s.guard_pause_candles * self.candle_ms
+        self.pause_reason = reason
+        self.notify(f"⏸️ Koruma devrede: {reason}. {self.s.guard_pause_candles} mum boyunca yeni alış yok.")
+
+    def _entry_block(self, symbol: str, now: int) -> str:
+        if self.killed:
+            return "acil kilit açık"
+        if now < self.paused_until:
+            return f"koruma molası ({self.pause_reason})"
+        last = self.last_exit.get(symbol)
+        if last is not None and now - last < self.s.cooldown_candles * self.candle_ms:
+            return "satış sonrası bekleme süresi"
+        return ""
+
+    def protection_state(self) -> dict:
+        return {"killed": self.killed, "paused_until": self.paused_until, "pause_reason": self.pause_reason,
+                "last_exit": dict(self.last_exit), "stop_times": list(self.stop_times)}
+
+    def load_protection_state(self, d: dict) -> None:
+        self.killed = bool(d.get("killed", False))
+        self.paused_until = int(d.get("paused_until", 0))
+        self.pause_reason = d.get("pause_reason", "")
+        self.last_exit = {k: int(v) for k, v in d.get("last_exit", {}).items()}
+        self.stop_times = [int(t) for t in d.get("stop_times", [])]
 
     def max_drawdown(self) -> float:
         """En büyük tepe-dip düşüşü (0.12 = %12)."""

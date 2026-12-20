@@ -53,10 +53,18 @@ jobs:
           Start-Sleep -Seconds 20
           if ($p.HasExited -and $p.ExitCode -ne 0) { Write-Error "Uygulama hata koduyla kapandı: $($p.ExitCode)"; exit 1 }
           if (-not $p.HasExited) { Stop-Process -Id $p.Id -Force }
+      - name: SHA-256 doğrulama dosyası
+        shell: pwsh
+        run: |
+          $h = (Get-FileHash dist\MoneyPrint.exe -Algorithm SHA256).Hash.ToLower()
+          Set-Content -Path dist\MoneyPrint.exe.sha256 -Value "$h  MoneyPrint.exe" -NoNewline -Encoding ascii
+          Get-Content dist\MoneyPrint.exe.sha256
       - uses: actions/upload-artifact@v4
         with:
           name: MoneyPrint-exe
-          path: dist/MoneyPrint.exe
+          path: |
+            dist/MoneyPrint.exe
+            dist/MoneyPrint.exe.sha256
       - name: Release yayınla
         if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.ver.outputs.exists == 'false'
         uses: softprops/action-gh-release@v2
@@ -64,6 +72,8 @@ jobs:
           tag_name: ${{ steps.ver.outputs.tag }}
           name: MoneyPrint ${{ steps.ver.outputs.tag }}
           target_commitish: ${{ github.sha }}
-          files: dist/MoneyPrint.exe
+          files: |
+            dist/MoneyPrint.exe
+            dist/MoneyPrint.exe.sha256
           generate_release_notes: true
           make_latest: true

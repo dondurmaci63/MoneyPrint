@@ -61,3 +61,37 @@ def atr(candles: Sequence[Candle], period: int = 14) -> list[float | None]:
         prev = (prev * (period - 1) + trs[i]) / period
         out[i] = prev
     return out
+
+
+def sma(values: Sequence[float], period: int) -> list[float | None]:
+    out: list[float | None] = [None] * len(values)
+    if period <= 0 or len(values) < period:
+        return out
+    total = sum(values[:period])
+    out[period - 1] = total / period
+    for i in range(period, len(values)):
+        total += values[i] - values[i - period]
+        out[i] = total / period
+    return out
+
+
+def bollinger(values: Sequence[float], period: int = 20, k: float = 2.0):
+    """(orta, üst, alt) bant listeleri."""
+    mid = sma(values, period)
+    upper: list[float | None] = [None] * len(values)
+    lower: list[float | None] = [None] * len(values)
+    for i in range(period - 1, len(values)):
+        window = values[i - period + 1 : i + 1]
+        m = mid[i]
+        sd = (sum((v - m) ** 2 for v in window) / period) ** 0.5
+        upper[i], lower[i] = m + k * sd, m - k * sd
+    return mid, upper, lower
+
+
+def highest(values: Sequence[float], period: int, end: int) -> float:
+    """values[end-period:end] içindeki en yüksek (son mum hariç kullanmak için end=i)."""
+    return max(values[max(0, end - period) : end])
+
+
+def lowest(values: Sequence[float], period: int, end: int) -> float:
+    return min(values[max(0, end - period) : end])

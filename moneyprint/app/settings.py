@@ -7,7 +7,8 @@ from typing import Any
 
 from ..config import Settings
 
-STRATEGY_KEYS = ["ema_fast", "ema_slow", "ema_trend", "rsi_max_entry", "stop_atr", "take_profit_atr"]
+STRATEGY_KEYS = ["strategy_name", "ema_fast", "ema_slow", "ema_trend", "rsi_max_entry", "bb_period", "bb_k",
+                 "rsi_low", "donchian", "stop_atr", "take_profit_atr", "trailing_atr"]
 
 DEFAULTS: dict[str, Any] = {
     "market": "crypto",  # crypto | stock | both
@@ -32,22 +33,40 @@ DEFAULTS: dict[str, Any] = {
         "fee_rate": 0.001,
     },
     "strategy": {
+        "strategy_name": "trend",  # trend | meanrev | breakout
         "ema_fast": 12,
         "ema_slow": 26,
         "ema_trend": 100,
         "rsi_max_entry": 70.0,
+        "bb_period": 20,
+        "bb_k": 2.0,
+        "rsi_low": 35.0,
+        "donchian": 20,
         "stop_atr": 2.0,
         "take_profit_atr": 3.0,
+        "trailing_atr": 0.0,
+    },
+    "protections": {
+        "cooldown_candles": 2,
+        "stoploss_guard_count": 3,
+        "stoploss_guard_lookback": 24,
+        "guard_pause_candles": 12,
+        "max_dd_lookback": 48,
+        "max_dd_pct": 0.06,
+        "kill_drawdown": 0.20,
+        "max_order_value": 5000.0,
+        "fear_greed": True,  # aşırı açgözlülükte riski yarıya indir (kripto)
     },
     # Optimizasyonun bulduğu ayarlar (pazar bazında). Otomatik optimize açıksa bunlar kullanılır.
     "optimized": {"crypto": {}, "stock": {}},
     "auto_optimize": True,
-    "optimize_every_hours": 6,
+    "optimize_every_hours": 3,
+    "refresh_every_minutes": 60,  # saat başı veri yenileme
     "news": {
         "enabled": True,
         "use_filter": True,
         "min_score": -0.3,
-        "every_minutes": 15,
+        "every_minutes": 30,
         "rss": [
             "https://cointelegraph.com/rss",
             "https://decrypt.co/feed",
@@ -98,9 +117,23 @@ def validate(s: dict) -> dict:
         s[m]["symbols"] = [x.strip().upper() for x in s[m]["symbols"] if str(x).strip()]
         s[m]["budget"] = max(float(s[m]["budget"]), 0.0)
     st = s["strategy"]
+    if st["strategy_name"] not in ("trend", "meanrev", "breakout"):
+        st["strategy_name"] = "trend"
     st["ema_fast"] = int(st["ema_fast"])
     st["ema_slow"] = max(int(st["ema_slow"]), st["ema_fast"] + 1)
     st["ema_trend"] = int(st["ema_trend"])
+    for k in ("bb_period", "donchian"):
+        st[k] = int(min(max(int(st[k]), 5), 200))
+    st["trailing_atr"] = min(max(float(st["trailing_atr"]), 0.0), 10.0)
+    pr = s["protections"]
+    pr["kill_drawdown"] = min(max(float(pr["kill_drawdown"]), 0.02), 0.9)
+    pr["max_dd_pct"] = min(max(float(pr["max_dd_pct"]), 0.0), 0.9)
+    pr["max_order_value"] = max(float(pr["max_order_value"]), 0.0)
+    for k in ("cooldown_candles", "stoploss_guard_count", "stoploss_guard_lookback", "guard_pause_candles",
+              "max_dd_lookback"):
+        pr[k] = int(min(max(int(pr[k]), 0), 1000))
+    s["refresh_every_minutes"] = int(min(max(int(s["refresh_every_minutes"]), 15), 1440))
+    s["optimize_every_hours"] = int(min(max(int(s["optimize_every_hours"]), 1), 168))
     return s
 
 
@@ -112,8 +145,9 @@ def strategy_params(app: dict, market: str) -> dict:
     return params
 
 
-def engine_settings(app: dict, secrets: dict, market: str, params: dict | None = None) -> Settings:
-    m, r = app[market], app["risk"]
+def engine_settings(app: dict, secrets: dict, market: str, params: dict | None = None,
+                    risk_multiplier: float = 1.0) -> Settings:
+    m, r, pr = app[market], app["risk"], app["protections"]
     p = params if params is not None else strategy_params(app, market)
     news = app["news"]
     return Settings(
@@ -130,12 +164,27 @@ def engine_settings(app: dict, secrets: dict, market: str, params: dict | None =
         max_position_pct=r["max_position_pct"],
         max_open_positions=r["max_open_positions"],
         daily_loss_limit=r["daily_loss_limit"],
+        strategy_name=str(p.get("strategy_name", "trend")),
         ema_fast=int(p["ema_fast"]),
         ema_slow=int(p["ema_slow"]),
         ema_trend=int(p["ema_trend"]),
         rsi_max_entry=float(p["rsi_max_entry"]),
+        bb_period=int(p.get("bb_period", 20)),
+        bb_k=float(p.get("bb_k", 2.0)),
+        rsi_low=float(p.get("rsi_low", 35.0)),
+        donchian=int(p.get("donchian", 20)),
         stop_atr=float(p["stop_atr"]),
         take_profit_atr=float(p["take_profit_atr"]),
+        trailing_atr=float(p.get("trailing_atr", 0.0)),
+        cooldown_candles=pr["cooldown_candles"],
+        stoploss_guard_count=pr["stoploss_guard_count"],
+        stoploss_guard_lookback=pr["stoploss_guard_lookback"],
+        guard_pause_candles=pr["guard_pause_candles"],
+        max_dd_lookback=pr["max_dd_lookback"],
+        max_dd_pct=pr["max_dd_pct"],
+        kill_drawdown=pr["kill_drawdown"],
+        max_order_value=pr["max_order_value"] if market == "crypto" else 0.0,
+        risk_multiplier=risk_multiplier,
         news_min_score=float(news["min_score"]),
         telegram_token=secrets.get("telegram_token", ""),
         telegram_chat_id=secrets.get("telegram_chat_id", ""),
