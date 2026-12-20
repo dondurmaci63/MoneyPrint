@@ -15,8 +15,10 @@ from ..engine import Engine
 from ..exchange import BinanceTRClient
 from ..models import Position
 from ..notifier import TelegramNotifier
+from . import market_data
 from . import news as newsmod
 from . import optimizer
+from . import secure
 from .settings import DEFAULTS, SECRET_DEFAULTS, STRATEGY_KEYS, deep_merge, engine_settings, strategy_params, validate
 from .stocks import fetch_bist
 from .storage import DataStore
@@ -31,12 +33,13 @@ class MarketRunner:
 
     def __init__(self, market: str, app: dict, secrets: dict, store: DataStore,
                  notify: Callable[[str], None], sentiment: Callable[[str], float] | None,
-                 fetch: Callable[[str, str], list] | None = None, client: BinanceTRClient | None = None):
+                 fetch: Callable[[str, str], list] | None = None, client: BinanceTRClient | None = None,
+                 risk_multiplier: float = 1.0):
         self.market = market
         self.app = app
         self.store = store
         self.notify = notify
-        self.settings = engine_settings(app, secrets, market)
+        self.settings = engine_settings(app, secrets, market, risk_multiplier=risk_multiplier)
         self.mode = "live" if self.settings.is_live else "paper"
         self.client = client or BinanceTRClient(self.settings.api_key, self.settings.api_secret)
         self._fetch = fetch
@@ -52,6 +55,7 @@ class MarketRunner:
         self.engine = Engine(self.settings, broker, notify=self._notify, sentiment=sentiment,
                              on_event=self._on_event)
         self.engine.positions = {k: Position(**v) for k, v in st.get("positions", {}).items()}
+        self.engine.load_protection_state(st.get("protections", {}))
         self.last_seen: dict[str, int] = {}
         self.candles: dict[str, list] = {}
         self.last_error = ""
@@ -76,7 +80,32 @@ class MarketRunner:
         b = self.engine.broker
         cash = b.ledger if isinstance(b, LiveBroker) else b.cash
         self.store.write_json(self.state_file, {
-            "cash": cash, "positions": {k: v.__dict__ for k, v in self.engine.positions.items()}})
+            "cash": cash, "positions": {k: v.__dict__ for k, v in self.engine.positions.items()},
+            "protections": self.engine.protection_state()})
+
+    def backfill(self) -> int:
+        """Saatlik veri yenileme: her sembol için geçmiş mumları baştan çekip veri setini günceller."""
+        n = 0
+        for symbol in self.settings.symbols:
+            try:
+                candles = self.fetch(symbol, initial=True)
+                now_ms = int(time.time() * 1000)
+                closed = [c for c in candles if c.close_time < now_ms]
+                self.store.save_candles(self.market, symbol, self.settings.interval, closed)
+                n += len(closed)
+            except Exception as exc:  # noqa: BLE001
+                log.warning("%s %s veri yenileme hatası: %s", self.market, symbol, exc)
+        return n
+
+    def close_all(self, reason: str = "acil durdur") -> int:
+        """Tüm açık pozisyonları son fiyattan kapatır (canlıda piyasa emriyle)."""
+        n = 0
+        for sym in list(self.engine.positions):
+            price = self.engine.last_prices.get(sym, self.engine.positions[sym].entry_price)
+            self.engine._close(sym, price, int(time.time() * 1000), reason)
+            n += 1
+        self.save()
+        return n
 
     # --- veri --------------------------------------------------------------------
     def fetch(self, symbol: str, initial: bool) -> list:
@@ -142,6 +171,9 @@ class MarketRunner:
             "reserved": e.risk.reserved_profit(eq), "halted": e.risk.state.halted,
             "positions": positions, "prices": prices, "error": self.last_error,
             "params": {k: getattr(self.settings, k) for k in STRATEGY_KEYS},
+            "risk_multiplier": self.settings.risk_multiplier,
+            "protection": {"killed": e.killed, "paused": e.paused_until > int(time.time() * 1000),
+                           "pause_reason": e.pause_reason, "paused_until": e.paused_until},
         }
 
 
@@ -149,7 +181,10 @@ class Service:
     def __init__(self, folder: str, fetchers: dict | None = None, news_session=None):
         self.store = DataStore(folder)
         self.app = validate(self.store.read_json("settings.json", {}))
-        self.secrets = deep_merge(SECRET_DEFAULTS, self.store.read_json("secrets.json", {}))
+        stored = self.store.read_json("secrets.json", {})
+        self.secrets = deep_merge(SECRET_DEFAULTS, secure.unprotect_all(stored))
+        if secure.available() and any(v and not str(v).startswith(secure.PREFIX) for v in stored.values()):
+            self.store.write_json("secrets.json", secure.protect_all(self.secrets))  # eski düz metni şifrele
         self.store.write_json("settings.json", self.app)
         self.logs: collections.deque = collections.deque(maxlen=300)
         self.runners: dict[str, MarketRunner] = {}
@@ -163,6 +198,8 @@ class Service:
         self.news_errors: list[str] = []
         self.last_news = 0.0
         self.last_opt = 0.0
+        self.last_refresh = 0.0
+        self.fear_greed: dict | None = self.store.read_json("fear_greed.json", None)
         self.opt_status = {"running": False, "progress": 0, "message": "henüz çalışmadı"}
         self._telegram = TelegramNotifier()
         self._attach_log_handler()
@@ -209,7 +246,7 @@ class Service:
                 for k, v in secrets.items():
                     if k in SECRET_DEFAULTS and v is not None and not str(v).startswith("••••"):
                         self.secrets[k] = str(v).strip()
-                self.store.write_json("secrets.json", self.secrets)
+                self.store.write_json("secrets.json", secure.protect_all(self.secrets))
             was_running = self.running
         if was_running:
             self.stop()
@@ -218,6 +255,11 @@ class Service:
         return self.get_settings()
 
     # --- çalıştırma --------------------------------------------------------------
+    def risk_multiplier(self, market: str) -> float:
+        if market != "crypto" or not self.app["protections"].get("fear_greed") or not self.fear_greed:
+            return 1.0
+        return market_data.risk_multiplier(self.fear_greed.get("value"))
+
     def markets(self) -> list[str]:
         m = self.app["market"]
         return ["crypto", "stock"] if m == "both" else [m]
@@ -231,7 +273,8 @@ class Service:
         self.runners = {}
         for m in self.markets():
             self.runners[m] = MarketRunner(m, self.app, self.secrets, self.store, self.notify,
-                                           self.sentiment_for(m), fetch=self._fetchers.get(m))
+                                           self.sentiment_for(m), fetch=self._fetchers.get(m),
+                                           risk_multiplier=self.risk_multiplier(m))
 
     def start(self) -> None:
         with self._lock:
@@ -264,6 +307,8 @@ class Service:
         while not self._stop.is_set():
             try:
                 now = time.time()
+                if now - self.last_refresh >= self.app["refresh_every_minutes"] * 60:
+                    self.refresh_data()
                 if self.app["news"]["enabled"] and now - self.last_news >= self.app["news"]["every_minutes"] * 60:
                     self.refresh_news()
                 for m, r in list(self.runners.items()):
@@ -277,6 +322,55 @@ class Service:
             except Exception:  # noqa: BLE001
                 log.error("Döngü hatası: %s", traceback.format_exc(limit=3))
             self._stop.wait(5)
+
+    # --- saatlik veri yenileme --------------------------------------------------------
+    def refresh_data(self) -> dict:
+        self.last_refresh = time.time()
+        result = {"candles": 0, "fear_greed": None}
+        for r in list(self.runners.values()):
+            result["candles"] += r.backfill()
+        if "crypto" in self.markets():
+            try:
+                old_mult = self.risk_multiplier("crypto")
+                self.fear_greed = market_data.fetch_fear_greed(self._news_session)
+                self.store.write_json("fear_greed.json", self.fear_greed)
+                result["fear_greed"] = self.fear_greed["value"]
+                new_mult = self.risk_multiplier("crypto")
+                if new_mult != old_mult and "crypto" in self.runners:
+                    self.runners["crypto"].settings.risk_multiplier = new_mult
+                    log.info("Korku & Açgözlülük %s (%s): risk çarpanı %.2f",
+                             self.fear_greed["value"], self.fear_greed["label"], new_mult)
+            except Exception as exc:  # noqa: BLE001
+                log.warning("Korku & Açgözlülük endeksi alınamadı: %s", exc)
+        log.info("Veri yenilendi: %d mum", result["candles"])
+        return result
+
+    # --- acil durumlar ------------------------------------------------------------------
+    def panic(self) -> int:
+        """Acil durdur: tüm pozisyonları kapat ve botu durdur."""
+        if not self.runners:
+            self._build_runners()
+        n = sum(r.close_all() for r in self.runners.values())
+        self.stop()
+        self.notify(f"🛑 Acil durdur: {n} pozisyon kapatıldı, bot durduruldu.")
+        return n
+
+    def unlock(self) -> bool:
+        """Büyük zarar kilidini ve koruma molalarını elle kaldırır."""
+        for r in self.runners.values():
+            r.engine.killed = False
+            r.engine.paused_until = 0
+            r.engine.pause_reason = ""
+            r.save()
+        for m in ("crypto", "stock"):
+            for mode in ("paper", "live"):
+                name = f"state_{m}_{mode}.json"
+                st = self.store.read_json(name, None)
+                if st and st.get("protections"):
+                    st["protections"].update(killed=False, paused_until=0, pause_reason="")
+                    self.store.write_json(name, st)
+        log.info("Kilit elle kaldırıldı")
+        return True
 
     # --- haberler ------------------------------------------------------------------
     def refresh_news(self) -> int:
@@ -361,5 +455,8 @@ class Service:
             "stats": {"closed": len(closed), "win_rate": (len(wins) / len(closed) * 100) if closed else 0.0,
                       "realized": sum(t["pnl"] for t in closed)},
             "logs": list(self.logs)[-80:],
+            "fear_greed": self.fear_greed,
+            "last_refresh": int(self.last_refresh),
+            "secure_keys": secure.available(),
             "folder": self.store.folder,
         }

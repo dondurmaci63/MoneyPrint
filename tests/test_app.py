@@ -129,9 +129,10 @@ def test_storage_roundtrip(tmp_path):
 def test_optimizer_returns_valid_params():
     data = {"X": synthetic(1500)}
     cur = dict(DEFAULTS["strategy"])
-    res = optimizer.optimize(Settings(), data, cur, trials=8, seed=3)
-    assert set(res.params) == set(cur)
-    assert res.params["ema_fast"] < res.params["ema_slow"]
+    res = optimizer.optimize(Settings(), data, cur, trials=12, seed=3)
+    assert res.params.get("strategy_name") in ("trend", "meanrev", "breakout")
+    if res.params["strategy_name"] == "trend":
+        assert res.params["ema_fast"] < res.params["ema_slow"]
     if not res.adopted:
         assert res.params == cur
 
@@ -156,7 +157,8 @@ def test_update_check(monkeypatch):
 
         def json(self):
             return {"tag_name": "v9.0.0", "body": "yenilikler",
-                    "assets": [{"name": "MoneyPrint.exe", "browser_download_url": "https://github.com/x.exe"}]}
+                    "assets": [{"name": "MoneyPrint.exe", "browser_download_url": "https://github.com/x.exe"},
+                               {"name": "MoneyPrint.exe.sha256", "browser_download_url": "https://github.com/x.sha"}]}
 
     class S:
         def get(self, *a, **k):
@@ -168,7 +170,7 @@ def test_update_check(monkeypatch):
 
 def test_download_refuses_when_not_frozen():
     with pytest.raises(RuntimeError):
-        updater.download_and_restart("https://x")
+        updater.download_and_restart("https://x", "https://y")
 
 
 # --- servis ------------------------------------------------------------------------

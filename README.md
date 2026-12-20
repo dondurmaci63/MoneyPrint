@@ -90,5 +90,10 @@ pytest
 - [x] Haber takibi (web, YouTube, Telegram) ve duygu puanlama
 - [x] BIST için Midas sinyalleri
 - [x] Otomatik ayar optimizasyonu
+- [x] 1.1: 3 strateji (trend, dipten dönüş, kırılım) ve otomatik strateji seçimi
+- [x] 1.1: korumalar (stop serisi molası, düşüş freni, satış sonrası bekleme, acil kilit), iz süren stop
+- [x] 1.1: çok dönemli ileriye dönük test ile optimizasyon
+- [x] 1.1: saat başı veri yenileme, Korku & Açgözlülük endeksi ([Alternative.me](https://alternative.me/crypto/fear-and-greed-index/))
+- [x] 1.1: Windows şifrelemesiyle saklanan API anahtarları, SHA-256 doğrulamalı güncelleme, emir tutarı sınırı, acil durdur
 - [ ] X (Twitter) kaynağı (ücretli API gerekiyor)
 - [ ] Yapay zekâ ile daha derin haber analizi

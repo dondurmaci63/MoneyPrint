@@ -43,9 +43,11 @@ class RiskManager:
         if price <= 0 or stop_price <= 0 or stop_price >= price:
             return 0.0
         capital = self.trading_capital(equity)
-        risk_amount = capital * self.s.risk_per_trade
+        risk_amount = capital * self.s.risk_per_trade * max(self.s.risk_multiplier, 0.0)
         qty = risk_amount / (price - stop_price)
         max_value = min(capital * self.s.max_position_pct, cash / (1 + self.s.fee_rate))
+        if self.s.max_order_value > 0:
+            max_value = min(max_value, self.s.max_order_value)
         if qty * price > max_value:
             qty = max_value / price
         return max(qty, 0.0)

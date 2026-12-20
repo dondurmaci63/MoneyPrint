@@ -50,7 +50,12 @@ class Settings:
     max_open_positions: int = 3
     daily_loss_limit: float = 0.03  # gün içi %3 zararda bot durur
 
-    # Strateji
+    # Strateji: trend | meanrev | breakout
+    strategy_name: str = "trend"
+    bb_period: int = 20
+    bb_k: float = 2.0
+    rsi_low: float = 35.0
+    donchian: int = 20
     ema_fast: int = 12
     ema_slow: int = 26
     ema_trend: int = 100
@@ -59,6 +64,20 @@ class Settings:
     atr_period: int = 14
     stop_atr: float = 2.0
     take_profit_atr: float = 3.0
+
+    # İz süren stop: fiyat yükseldikçe stop da (en yüksek - trailing_atr * ATR) seviyesine çekilir. 0 = kapalı
+    trailing_atr: float = 0.0
+
+    # Korumalar
+    cooldown_candles: int = 2  # satıştan sonra aynı varlığa bu kadar mum boyunca girme
+    stoploss_guard_count: int = 3  # lookback içinde bu kadar stop olursa mola ver
+    stoploss_guard_lookback: int = 24  # mum
+    guard_pause_candles: int = 12  # mola süresi (mum)
+    max_dd_lookback: int = 48  # mum
+    max_dd_pct: float = 0.06  # bu sürede %6'dan fazla düşüşte mola
+    kill_drawdown: float = 0.20  # bütçeden %20 kayıpta bot kilitlenir (elle açılır)
+    max_order_value: float = 0.0  # tek emir üst tutarı, 0 = sınırsız
+    risk_multiplier: float = 1.0  # piyasa havasına göre risk çarpanı (ör. aşırı açgözlülükte 0.5)
 
     # Haber filtresi: skor bunun altındaysa alış yapılmaz (-1..1)
     news_min_score: float = -0.3

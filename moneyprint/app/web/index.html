@@ -72,6 +72,27 @@
         </div>
       </div>
 
+      <div class="card guard-card">
+        <div class="guard-grid">
+          <div class="fng">
+            <div class="fng-ring" id="fngRing"><b id="fngVal">—</b></div>
+            <div><div class="fng-label" id="fngLabel">Korku &amp; Açgözlülük</div>
+              <div class="muted small" id="fngRisk"></div>
+              <div class="muted small">Kaynak: <a href="https://alternative.me/crypto/fear-and-greed-index/" target="_blank" rel="noopener">Alternative.me</a></div></div>
+          </div>
+          <div class="guard-status">
+            <div class="guard-line"><span class="muted">Strateji</span><b id="gStrategy">—</b></div>
+            <div class="guard-line"><span class="muted">Koruma</span><b id="gProtect">—</b></div>
+            <div class="guard-line"><span class="muted">Son veri yenileme</span><b id="gRefresh">—</b></div>
+          </div>
+          <div class="guard-actions">
+            <button class="btn btn-ghost btn-sm" id="refreshBtn">↻ Verileri yenile</button>
+            <button class="btn btn-ghost btn-sm hidden" id="unlockBtn">Kilidi aç</button>
+            <button class="btn btn-danger btn-sm" id="panicBtn">🛑 Acil durdur</button>
+          </div>
+        </div>
+      </div>
+
       <div class="card">
         <div class="card-head"><h3>Açık pozisyonlar</h3><span class="muted" id="posCount"></span></div>
         <table class="table" id="posTable">
@@ -175,6 +196,9 @@
             <button type="button" data-v="both">İkisi</button>
           </div>
           <div class="row">
+            <label>Strateji (otomatik açıkken uygulama seçer)
+              <select name="strategy.strategy_name"><option value="trend">Trend takibi</option><option value="meanrev">Dipten dönüş</option><option value="breakout">Kırılım</option></select>
+            </label>
             <label>Kripto modu
               <select name="mode"><option value="paper">Paper (sahte para)</option><option value="live">Canlı (gerçek para)</option></select>
             </label>
@@ -223,6 +247,31 @@
             <label>RSI üst sınır <input name="strategy.rsi_max_entry" type="number" min="50" max="95"></label>
             <label>Stop (ATR x) <input name="strategy.stop_atr" type="number" min="0.5" max="6" step="0.5"></label>
             <label>Kâr al (ATR x) <input name="strategy.take_profit_atr" type="number" min="0.5" max="10" step="0.5"></label>
+            <label>İz süren stop (ATR x, 0 = kapalı) <input name="strategy.trailing_atr" type="number" min="0" max="10" step="0.5"></label>
+            <label>Bollinger periyodu <input name="strategy.bb_period" type="number" min="5" max="200"></label>
+            <label>Bollinger genişliği <input name="strategy.bb_k" type="number" min="1" max="4" step="0.1"></label>
+            <label>Dip RSI sınırı <input name="strategy.rsi_low" type="number" min="5" max="50"></label>
+            <label>Kırılım mum sayısı <input name="strategy.donchian" type="number" min="5" max="200"></label>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-head"><h3>Korumalar ve güvenlik</h3></div>
+          <div class="row-4">
+            <label>Satış sonrası bekleme (mum) <input name="protections.cooldown_candles" type="number" min="0" max="100"></label>
+            <label>Mola için stop sayısı <input name="protections.stoploss_guard_count" type="number" min="0" max="20"></label>
+            <label>Stop sayma süresi (mum) <input name="protections.stoploss_guard_lookback" type="number" min="1" max="500"></label>
+            <label>Mola süresi (mum) <input name="protections.guard_pause_candles" type="number" min="1" max="500"></label>
+            <label>Düşüş freni (%) <input name="protections.max_dd_pct" type="number" data-pct min="0" max="50" step="0.5"></label>
+            <label>Düşüş freni süresi (mum) <input name="protections.max_dd_lookback" type="number" min="1" max="1000"></label>
+            <label>Acil kilit: toplam zarar (%) <input name="protections.kill_drawdown" type="number" data-pct min="2" max="90" step="1"></label>
+            <label>Tek emir üst tutarı (TL, 0 = sınırsız) <input name="protections.max_order_value" type="number" min="0" step="100"></label>
+            <label class="check"><input type="checkbox" name="protections.fear_greed"> Piyasa aşırı açgözlüyken riski azalt</label>
+          </div>
+          <div class="row">
+            <label>Veri yenileme sıklığı (dakika) <input name="refresh_every_minutes" type="number" min="15" max="1440" step="15"></label>
+            <label>Optimizasyon sıklığı (saat) <input name="optimize_every_hours" type="number" min="1" max="168"></label>
+            <label>Haber toplama sıklığı (dakika) <input name="news.every_minutes" type="number" min="5" max="1440" step="5"></label>
           </div>
         </div>
 
@@ -244,7 +293,7 @@
         <div class="grid-2">
           <div class="card">
             <div class="card-head"><h3>Binance TR API</h3></div>
-            <div class="muted small">Sadece canlı mod için. Anahtarı oluştururken <b>para çekme iznini açma</b>. Anahtarlar sadece bu bilgisayarda, veri klasöründe saklanır.</div>
+            <div class="muted small">Sadece canlı mod için. Anahtarı oluştururken <b>para çekme iznini açma</b> ve mümkünse IP kısıtlaması koy. Anahtarlar Windows şifrelemesiyle sadece bu bilgisayarda saklanır.</div>
             <label>API Key <input data-secret="binance_tr_api_key" autocomplete="off"></label>
             <label>API Secret <input data-secret="binance_tr_api_secret" type="password" autocomplete="off"></label>
           </div>

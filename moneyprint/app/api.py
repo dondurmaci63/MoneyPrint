@@ -128,11 +128,23 @@ class Api:
         return self.folder
 
     @_safe
+    def refresh_data(self):
+        return self.service.refresh_data()
+
+    @_safe
+    def panic(self):
+        return self.service.panic()
+
+    @_safe
+    def unlock(self):
+        return self.service.unlock()
+
+    @_safe
     def check_update(self):
         return updater.check()
 
     @_safe
-    def install_update(self, url):
+    def install_update(self, url, sha_url=""):
         def prog(done, total):
             self.update_progress.update(done=done, total=total)
 
@@ -140,7 +152,7 @@ class Api:
             self.update_progress = {"active": True, "done": 0, "total": 0, "error": ""}
             try:
                 self.service.stop()
-                updater.download_and_restart(url, progress=prog)
+                updater.download_and_restart(url, sha_url, progress=prog)
                 time.sleep(0.5)
                 os._exit(0)  # betik eski exe kapanınca yenisini açar
             except Exception as exc:  # noqa: BLE001

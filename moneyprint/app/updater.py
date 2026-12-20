@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import os
 import subprocess
 import sys
@@ -14,6 +15,8 @@ from .. import __version__
 REPO = "dondurmaci63/MoneyPrint"
 LATEST_URL = f"https://api.github.com/repos/{REPO}/releases/latest"
 ASSET_NAME = "MoneyPrint.exe"
+HASH_NAME = "MoneyPrint.exe.sha256"
+ALLOWED_PREFIX = f"https://github.com/{REPO}/releases/download/"
 
 
 def parse_version(v: str) -> tuple[int, ...]:
@@ -40,20 +43,48 @@ def check(session=None) -> dict:
     resp.raise_for_status()
     data = resp.json()
     latest = data.get("tag_name", "0.0.0")
-    url = next((a["browser_download_url"] for a in data.get("assets", []) if a.get("name") == ASSET_NAME), "")
+    assets = {a.get("name"): a.get("browser_download_url", "") for a in data.get("assets", [])}
+    url, sha_url = assets.get(ASSET_NAME, ""), assets.get(HASH_NAME, "")
     return {
         "current": __version__,
         "latest": latest.lstrip("vV"),
-        "available": parse_version(latest) > parse_version(__version__) and bool(url),
+        "available": parse_version(latest) > parse_version(__version__) and bool(url) and bool(sha_url),
         "url": url,
+        "sha_url": sha_url,
         "notes": (data.get("body") or "")[:2000],
     }
 
 
-def download_and_restart(url: str, progress=None, session=None) -> str:
-    """Yeni exe'yi indirir, küçük bir betikle eskisinin yerine koyar ve uygulamayı yeniden açar."""
+def verify_url(url: str) -> None:
+    if not url.startswith(ALLOWED_PREFIX):
+        raise RuntimeError("Güncelleme adresi resmi MoneyPrint deposuna ait değil, iptal edildi.")
+
+
+def expected_hash(sha_url: str, session=None) -> str:
+    verify_url(sha_url)
+    sess = session or requests
+    r = sess.get(sha_url, timeout=15)
+    r.raise_for_status()
+    text = r.text.strip().split()[0].lower() if r.text.strip() else ""
+    if len(text) != 64 or any(ch not in "0123456789abcdef" for ch in text):
+        raise RuntimeError("Doğrulama dosyası geçersiz, güncelleme iptal edildi.")
+    return text
+
+
+def file_sha256(path: str) -> str:
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        for chunk in iter(lambda: f.read(1 << 20), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def download_and_restart(url: str, sha_url: str, progress=None, session=None) -> str:
+    """Yeni exe'yi indirir, SHA-256 ile doğrular, küçük bir betikle eskisinin yerine koyar ve yeniden açar."""
     if not is_frozen():
         raise RuntimeError("Uygulama kaynak koddan çalışıyor; güncelleme için 'git pull' yeterli.")
+    verify_url(url)
+    want = expected_hash(sha_url, session)
     exe = sys.executable
     sess = session or requests
     new_path = exe + ".new"
@@ -67,9 +98,9 @@ def download_and_restart(url: str, progress=None, session=None) -> str:
                 done += len(chunk)
                 if progress and total:
                     progress(done, total)
-    if os.path.getsize(new_path) < 1_000_000:
+    if os.path.getsize(new_path) < 1_000_000 or file_sha256(new_path) != want:
         os.remove(new_path)
-        raise RuntimeError("İndirilen dosya bozuk görünüyor, güncelleme iptal edildi.")
+        raise RuntimeError("İndirilen dosya doğrulanamadı (SHA-256 uyuşmuyor), güncelleme iptal edildi.")
 
     bat = os.path.join(tempfile.gettempdir(), "moneyprint_update.bat")
     with open(bat, "w", encoding="utf-8") as f:

@@ -68,6 +68,8 @@ h3 { margin: 0; font-size: 15px; font-weight: 600; }
 .btn-red { background: var(--red); color: #fff; }
 .btn-gold { background: linear-gradient(90deg, var(--gold-2), var(--gold)); color: #2a1a00; }
 .btn-ghost { background: var(--panel-2); color: var(--text); border: 1px solid var(--line); }
+.btn-danger { background: rgba(239,68,68,.15); color: #fca5a5; border: 1px solid rgba(239,68,68,.45); }
+.btn-danger.armed { background: var(--red); color: #fff; }
 .btn:hover { filter: brightness(1.07); }
 .btn:disabled { opacity: .55; cursor: default; }
 
@@ -158,3 +160,18 @@ textarea { resize: vertical; font-family: Consolas, monospace; font-size: 12px; 
   .kpis { grid-template-columns: repeat(2, 1fr); }
   .grid-2 { grid-template-columns: 1fr; }
 }
+
+/* Koruma / piyasa havası kartı */
+.guard-grid { display: grid; grid-template-columns: 1.1fr 1.4fr auto; gap: 20px; align-items: center; }
+.fng { display: flex; align-items: center; gap: 14px; }
+.fng-ring { width: 62px; height: 62px; border-radius: 50%; display: grid; place-items: center; flex: none;
+  background: conic-gradient(var(--c, #64748b) calc(var(--v, 0) * 1%), var(--panel-2) 0); position: relative; }
+.fng-ring::after { content: ""; position: absolute; inset: 7px; border-radius: 50%; background: var(--panel); }
+.fng-ring b { position: relative; z-index: 1; font-size: 18px; }
+.fng-label { font-weight: 600; }
+.fng a { color: var(--muted); }
+.guard-status { display: flex; flex-direction: column; gap: 6px; }
+.guard-line { display: flex; justify-content: space-between; gap: 12px; }
+.guard-line b { font-weight: 600; text-align: right; }
+.guard-actions { display: flex; flex-direction: column; gap: 8px; }
+@media (max-width: 1150px) { .guard-grid { grid-template-columns: 1fr; } .guard-actions { flex-direction: row; } }

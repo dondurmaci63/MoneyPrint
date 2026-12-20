@@ -1,17 +1,19 @@
-"""Kendini geliştirme: biriken veriyle strateji ayarlarını otomatik iyileştirir.
+"""Kendini geliştirme: biriken veriyle strateji ve ayarlarını otomatik iyileştirir.
 
-Yöntem (ileriye dönük test / walk-forward):
-1. Veri ikiye bölünür: ilk %70 eğitim, son %30 test.
-2. Rastgele ayar adayları eğitim verisinde denenir, en iyileri seçilir.
-3. En iyi adaylar hiç görmedikleri test verisinde tekrar denenir.
-4. Yeni ayar ancak test verisinde de mevcut ayardan daha iyiyse ve zarar etmiyorsa benimsenir.
-Böylece "geçmişe aşırı uyum" (overfitting) riski azaltılır ama sıfırlanmaz.
+Yöntem (çok katmanlı ileriye dönük test / walk-forward):
+1. Veri zamana göre bölünür: ilk %55 eğitim, kalan %45 üç ayrı test dönemi.
+2. Üç stratejiden (trend, dipten dönüş, kırılım) rastgele ayar adayları eğitim verisinde denenir.
+3. En iyi adaylar hiç görmedikleri üç test döneminin her birinde ayrı ayrı denenir.
+   Skor = dönemlerin ortalaması - dalgalanma cezası. Tek bir dönemde şans eseri iyi olan elenir.
+4. Yeni ayar ancak mevcut ayardan belirgin iyiyse, test getirisi pozitifse ve hiçbir test döneminde
+   ağır zarar etmiyorsa benimsenir. Bu "geçmişe aşırı uyum" riskini azaltır ama sıfırlamaz.
 """
 
 from __future__ import annotations
 
 import dataclasses
 import random
+import statistics
 from dataclasses import dataclass
 from typing import Callable, Sequence
 
@@ -19,15 +21,20 @@ from ..backtest import run_backtest
 from ..config import Settings
 from ..models import Candle
 
-SPACE = {
-    "ema_fast": [5, 8, 10, 12, 15, 20],
-    "ema_slow": [20, 26, 30, 40, 50, 60],
+COMMON = {
     "ema_trend": [50, 100, 150, 200],
-    "rsi_max_entry": [60.0, 65.0, 70.0, 75.0, 80.0],
     "stop_atr": [1.0, 1.5, 2.0, 2.5, 3.0],
-    "take_profit_atr": [1.5, 2.0, 3.0, 4.0, 5.0],
+    "take_profit_atr": [1.5, 2.0, 3.0, 4.0, 6.0],
+    "trailing_atr": [0.0, 0.0, 1.5, 2.0, 3.0],
+}
+SPACE = {
+    "trend": {"ema_fast": [5, 8, 10, 12, 15, 20], "ema_slow": [20, 26, 30, 40, 50, 60],
+              "rsi_max_entry": [60.0, 65.0, 70.0, 75.0, 80.0]},
+    "meanrev": {"bb_period": [14, 20, 30], "bb_k": [1.5, 2.0, 2.5], "rsi_low": [25.0, 30.0, 35.0, 40.0]},
+    "breakout": {"donchian": [10, 20, 30, 55], "rsi_max_entry": [65.0, 70.0, 75.0, 85.0]},
 }
 MIN_TRADES = 3
+FOLDS = (0.55, 0.70, 0.85, 1.0)
 
 
 @dataclass
@@ -41,67 +48,85 @@ class Result:
 
 
 def score(engine) -> tuple[float, float]:
-    """Skor = getiri% - 0.5 * en büyük düşüş%. Az işlem cezalandırılır."""
+    """Skor = getiri% - 0.5 * en büyük düşüş%. Çok az işlem cezalandırılır."""
     s = engine.summary()
     ret, dd = s["getiri_yuzde"], s["max_dusus_yuzde"]
     sc = ret - 0.5 * dd
     if s["islem_sayisi"] < MIN_TRADES:
-        sc -= 5.0
+        sc -= 2.0
     return sc, ret
 
 
 def _apply(base: Settings, params: dict) -> Settings:
-    return dataclasses.replace(base, **params)
+    fields = {f.name for f in dataclasses.fields(Settings)}
+    return dataclasses.replace(base, **{k: v for k, v in params.items() if k in fields})
 
 
-def _sample(rng: random.Random) -> dict:
+def sample(rng: random.Random, strategy: str | None = None) -> dict:
+    name = strategy or rng.choice(list(SPACE))
     while True:
-        p = {k: rng.choice(v) for k, v in SPACE.items()}
-        if p["ema_fast"] < p["ema_slow"] < p["ema_trend"] + 1:
-            return p
+        p = {"strategy_name": name}
+        p.update({k: rng.choice(v) for k, v in COMMON.items()})
+        p.update({k: rng.choice(v) for k, v in SPACE[name].items()})
+        if name == "trend" and not (p["ema_fast"] < p["ema_slow"] <= p["ema_trend"]):
+            continue
+        return p
 
 
 def optimize(base: Settings, data: dict[str, Sequence[Candle]], current: dict,
-             trials: int = 40, seed: int | None = None, train_ratio: float = 0.7,
+             trials: int = 60, seed: int | None = None,
              progress: Callable[[int, int], None] | None = None) -> Result:
-    data = {k: v for k, v in data.items() if len(v) >= 400}
+    data = {k: v for k, v in data.items() if len(v) >= 500}
     if not data:
-        return Result(current, 0, 0, 0, False, "yeterli veri yok (sembol başına en az 400 mum gerekli)")
+        return Result(current, 0, 0, 0, False, "yeterli veri yok (sembol başına en az 500 mum gerekli)")
 
     all_ts = sorted({c.close_time for v in data.values() for c in v})
-    split_ts = all_ts[int(len(all_ts) * train_ratio)]
-    train = {k: [c for c in v if c.close_time < split_ts] for k, v in data.items()}
+    cuts = [all_ts[min(int(len(all_ts) * f), len(all_ts) - 1)] for f in FOLDS]
+    train = {k: [c for c in v if c.close_time < cuts[0]] for k, v in data.items()}
 
-    def run(params: dict, test: bool) -> tuple[float, float]:
-        s = _apply(base, params)
-        if test:
-            return score(run_backtest(s, data, start_ts=split_ts))
-        return score(run_backtest(s, train))
+    def train_score(p: dict) -> float:
+        return score(run_backtest(_apply(base, p), train))[0]
+
+    def folds(p: dict) -> tuple[float, float, list[float]]:
+        scores, rets = [], []
+        for start, end in zip(cuts[:-1], cuts[1:]):
+            window = {k: [c for c in v if c.close_time <= end] for k, v in data.items()}
+            sc, ret = score(run_backtest(_apply(base, p), window, start_ts=start))
+            scores.append(sc)
+            rets.append(ret)
+        robust = statistics.mean(scores) - 0.5 * (statistics.pstdev(scores) if len(scores) > 1 else 0)
+        return robust, statistics.mean(rets), rets
 
     rng = random.Random(seed)
-    candidates = [current] + [_sample(rng) for _ in range(trials)]
+    # Her stratejiden en az birkaç aday olsun
+    candidates = [current] + [sample(rng, name) for name in SPACE for _ in range(3)]
+    candidates += [sample(rng) for _ in range(max(0, trials - len(candidates) + 1))]
+    total = len(candidates) + 7
     scored = []
     for i, p in enumerate(candidates):
-        scored.append((run(p, test=False)[0], p))
+        scored.append((train_score(p), p))
         if progress:
-            progress(i + 1, len(candidates) + 5)
+            progress(i + 1, total)
     scored.sort(key=lambda x: x[0], reverse=True)
 
-    cur_test, _ = run(current, test=True)
+    cur_test, _, _ = folds(current)
     best = None
-    for train_sc, p in scored[:5]:
-        test_sc, test_ret = run(p, test=True)
-        if best is None or test_sc > best[1]:
-            best = (train_sc, test_sc, test_ret, p)
+    finalists = [(tr, p) for tr, p in scored[:6] if p != current]
+    for j, (tr, p) in enumerate(finalists):
+        rob, ret, rets = folds(p)
+        if best is None or rob > best[1]:
+            best = (tr, rob, ret, rets, p)
+        if progress:
+            progress(len(candidates) + j + 1, total)
     if progress:
-        progress(len(candidates) + 5, len(candidates) + 5)
+        progress(total, total)
+    if best is None:
+        return Result(current, 0, cur_test, 0, False, "mevcut ayarlar hâlâ en iyisi")
 
-    train_sc, test_sc, test_ret, params = best
-    if params == current:
-        return Result(current, train_sc, test_sc, test_ret, False, "mevcut ayarlar hâlâ en iyisi")
-    if test_sc > cur_test + 0.25 and test_ret > 0:
-        return Result(params, train_sc, test_sc, test_ret, True,
-                      f"test skoru {cur_test:.2f} → {test_sc:.2f}, yeni ayarlar benimsendi")
-    return Result(current, train_sc, test_sc, test_ret, False,
-                  f"aday test verisinde yeterince iyi değil ({test_sc:.2f}, getiri %{test_ret:.2f}); "
-                  "mevcut ayarlar korundu")
+    tr, rob, ret, rets, params = best
+    if rob > cur_test + 0.25 and ret > 0 and min(rets) > -5.0:
+        return Result(params, tr, rob, ret, True,
+                      f"{params['strategy_name']} stratejisi, test skoru {cur_test:.2f} → {rob:.2f}; yeni ayarlar benimsendi")
+    return Result(current, tr, rob, ret, False,
+                  f"en iyi aday ({params['strategy_name']}) testlerde yeterince iyi değil "
+                  f"({rob:.2f}, ort. getiri %{ret:.2f}); mevcut ayarlar korundu")

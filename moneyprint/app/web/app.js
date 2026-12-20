@@ -14,6 +14,7 @@ const ts = (t) => { if (!t) return ""; const ms = t > 1e12 ? t : t * 1000; retur
 const ago = (t) => { const s = Date.now() / 1000 - t; if (s < 3600) return `${Math.max(1, Math.round(s / 60))} dk önce`; if (s < 86400) return `${Math.round(s / 3600)} sa önce`; return `${Math.round(s / 86400)} gün önce`; };
 const MARKET = { crypto: "Kripto", stock: "Borsa", both: "Kripto + Borsa" };
 const KIND = { web: "İnternet", youtube: "YouTube", telegram: "Telegram" };
+const STRAT = { trend: "Trend takibi", meanrev: "Dipten dönüş", breakout: "Kırılım" };
 
 let api = null;
 let state = null;
@@ -164,8 +165,34 @@ function renderDashboard() {
   if (halted.length) $("#posCount").textContent += " · günlük zarar limiti doldu, yarına kadar yeni işlem yok";
   if (errs.length) $("#posCount").textContent += ` · veri hatası: ${errs.map((m) => m.error).join("; ")}`;
 
+  renderGuard();
   $("#miniTrades").innerHTML = state.trades.slice(0, 6).map(tradeLi).join("") || `<div class="empty">Henüz işlem yok.</div>`;
   $("#miniNews").innerHTML = state.news.slice(0, 6).map(newsLi).join("") || `<div class="empty">Henüz haber yok.</div>`;
+}
+
+function renderGuard() {
+  const fg = state.fear_greed;
+  const ring = $("#fngRing");
+  if (fg) {
+    const v = fg.value;
+    const color = v >= 75 ? "#ef4444" : v >= 55 ? "#f6b13a" : v >= 45 ? "#94a3b8" : v >= 25 ? "#60a5fa" : "#22c55e";
+    ring.style.setProperty("--v", v);
+    ring.style.setProperty("--c", color);
+    $("#fngVal").textContent = v;
+    $("#fngLabel").textContent = `Korku & Açgözlülük: ${fg.label}`;
+  }
+  const cm = (state.markets || {}).crypto;
+  $("#fngRisk").textContent = cm ? (cm.risk_multiplier < 1 ? `Kripto riski x${nf(cm.risk_multiplier)} (temkinli mod)` : "Kripto riski normal") : "";
+  const ms = Object.values(state.markets || {});
+  $("#gStrategy").textContent = ms.map((m) => `${m.market === "crypto" ? "Kripto" : "BIST"}: ${STRAT[m.params.strategy_name] || m.params.strategy_name}`).join(" · ") || "—";
+  const killed = ms.some((m) => m.protection.killed);
+  const paused = ms.filter((m) => m.protection.paused);
+  const pt = $("#gProtect");
+  if (killed) { pt.textContent = "🛑 Acil kilit açık"; pt.className = "neg"; }
+  else if (paused.length) { pt.textContent = `⏸ Mola: ${paused.map((m) => m.protection.pause_reason).join("; ")}`; pt.className = "neg"; }
+  else { pt.textContent = ms.length ? "✓ Normal" : "—"; pt.className = ms.length ? "pos" : ""; }
+  $("#unlockBtn").classList.toggle("hidden", !(killed || paused.length));
+  $("#gRefresh").textContent = state.last_refresh ? ago(state.last_refresh) : "henüz yok";
 }
 
 function tradeLi(t) {
@@ -212,12 +239,19 @@ function renderNews() {
   $("#newsErrors").innerHTML = (state.news_errors || []).map((e) => `<div>⚠ ${esc(e)}</div>`).join("");
 }
 
-const PARAM_LABELS = { ema_fast: "Hızlı EMA", ema_slow: "Yavaş EMA", ema_trend: "Trend EMA", rsi_max_entry: "RSI üst sınır", stop_atr: "Stop (ATR x)", take_profit_atr: "Kâr al (ATR x)" };
+const PARAM_LABELS = { strategy_name: "Strateji", ema_fast: "Hızlı EMA", ema_slow: "Yavaş EMA", ema_trend: "Trend EMA", rsi_max_entry: "RSI üst sınır", bb_period: "Bollinger periyodu", bb_k: "Bollinger genişliği", rsi_low: "Dip RSI sınırı", donchian: "Kırılım mum sayısı", stop_atr: "Stop (ATR x)", take_profit_atr: "Kâr al (ATR x)", trailing_atr: "İz süren stop (ATR x)" };
+const PARAM_FOR = { trend: ["ema_fast", "ema_slow", "rsi_max_entry"], meanrev: ["bb_period", "bb_k", "rsi_low"], breakout: ["donchian", "rsi_max_entry"] };
 function renderBrain() {
   const box = [];
   for (const m of Object.values(state.markets || {})) {
     box.push(`<div class="param" style="grid-column:1/-1;background:none;padding:2px 0"><span>${esc(m.name)}</span></div>`);
-    for (const [k, v] of Object.entries(m.params)) box.push(`<div class="param"><b>${nf(v, Number.isInteger(v) ? 0 : 1)}</b><span>${PARAM_LABELS[k] || k}</span></div>`);
+    const sn = m.params.strategy_name;
+    const keys = ["strategy_name", ...(PARAM_FOR[sn] || []), "ema_trend", "stop_atr", "take_profit_atr", "trailing_atr"];
+    for (const k of keys) {
+      const v = m.params[k];
+      const shown = k === "strategy_name" ? esc(STRAT[v] || v) : k === "trailing_atr" && !v ? "kapalı" : nf(v, Number.isInteger(v) ? 0 : 1);
+      box.push(`<div class="param"><b>${shown}</b><span>${PARAM_LABELS[k] || esc(k)}</span></div>`);
+    }
   }
   $("#paramBox").innerHTML = box.join("") || `<div class="empty">Bot başlayınca görünür.</div>`;
   const o = state.optimizer;
@@ -303,6 +337,7 @@ async function checkUpdate(manual = false) {
       $("#updateBox").classList.remove("hidden");
       $("#updateVer").textContent = `v${u.latest}`;
       $("#updateBtn").dataset.url = u.url;
+      $("#updateBtn").dataset.sha = u.sha_url || "";
     } else if (manual) toast(`En güncel sürümü kullanıyorsun (v${u.current}).`);
   } catch (e) { if (manual) toast("Güncelleme denetlenemedi: " + e.message, true); }
 }
@@ -313,7 +348,7 @@ async function installUpdate() {
   $("#updateBtn").disabled = true;
   $("#updateProg").classList.remove("hidden");
   try {
-    await call("install_update", url);
+    await call("install_update", url, $("#updateBtn").dataset.sha || "");
     const t = setInterval(async () => {
       const p = await call("update_status");
       if (p.total) $("#updateBar").style.width = `${(p.done / p.total) * 100}%`;
@@ -358,6 +393,29 @@ function bind() {
     catch (e) { toast(e.message, true); }
   });
   $("#checkUpdate").addEventListener("click", () => checkUpdate(true));
+  $("#refreshBtn").addEventListener("click", async (e) => {
+    e.target.disabled = true;
+    try { const r = await call("refresh_data"); toast(`Veriler yenilendi (${r.candles} mum${r.fear_greed != null ? ", endeks " + r.fear_greed : ""})`); await poll(); }
+    catch (err) { toast(err.message, true); }
+    finally { e.target.disabled = false; }
+  });
+  $("#unlockBtn").addEventListener("click", async () => { try { await call("unlock"); toast("Kilit kaldırıldı"); poll(); } catch (e) { toast(e.message, true); } });
+  // Acil durdur: yanlışlıkla basılmasın diye iki adımlı (ilk tık hazırlar, ikinci tık uygular)
+  $("#panicBtn").addEventListener("click", async () => {
+    const b = $("#panicBtn");
+    if (!b.classList.contains("armed")) {
+      b.classList.add("armed");
+      b.textContent = "Emin misin? Tüm pozisyonlar kapanır";
+      clearTimeout(b._t);
+      b._t = setTimeout(() => { b.classList.remove("armed"); b.textContent = "🛑 Acil durdur"; }, 5000);
+      return;
+    }
+    clearTimeout(b._t);
+    b.classList.remove("armed");
+    b.textContent = "🛑 Acil durdur";
+    try { const n = await call("panic"); toast(`Acil durdur: ${n} pozisyon kapatıldı, bot durdu.`); poll(); }
+    catch (e) { toast(e.message, true); }
+  });
   $("#updateBtn").addEventListener("click", installUpdate);
   window.addEventListener("resize", () => render());
 }
