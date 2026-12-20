@@ -228,3 +228,16 @@ def test_restricted_location_response_raises():
     sess = FakeSession({"code": 0, "msg": "Service unavailable from a restricted location"})
     with pytest.raises(BinanceTRError, match="restricted"):
         BinanceTRClient(session=sess).klines("BTC_TRY")
+
+
+def test_server_time_reads_top_level_timestamp():
+    sess = FakeSession({"code": 0, "msg": "Success", "data": None, "timestamp": 1797781514521})
+    assert BinanceTRClient(session=sess).server_time() == 1797781514521
+
+
+def test_symbols_list_and_step_size_from_real_shape():
+    sess = FakeSession({"code": 0, "msg": "Success", "data": {"list": [
+        {"symbol": "BTC_TRY", "filters": [{"filterType": "LOT_SIZE", "minQty": "0.00001",
+                                           "stepSize": "0.00001"}]}]}})
+    client = BinanceTRClient(session=sess)
+    assert client.round_qty("BTC_TRY", 0.0123456) == "0.01234"

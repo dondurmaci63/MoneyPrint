@@ -89,8 +89,19 @@ class BinanceTRClient:
 
     # --- herkese açık uçlar --------------------------------------------------
     def server_time(self) -> int:
-        data = self._request("GET", f"{BASE_URL}/open/v1/common/time")
-        return int(data if not isinstance(data, dict) else data.get("serverTime", data.get("timestamp")))
+        # Yanıt: {"code":0,"msg":"Success","data":null,"timestamp":...}; zaman üst seviyede
+        resp = self.session.get(f"{BASE_URL}/open/v1/common/time", timeout=self.timeout)
+        try:
+            payload = resp.json()
+        except ValueError as exc:
+            raise BinanceTRError(f"Sunucu zamanı alınamadı (HTTP {resp.status_code})") from exc
+        self._unwrap(payload)
+        data = payload.get("data")
+        if isinstance(data, dict) and data.get("serverTime"):
+            return int(data["serverTime"])
+        if isinstance(data, (int, float)) and data:
+            return int(data)
+        return int(payload["timestamp"])
 
     def sync_time(self) -> None:
         self._time_offset = self.server_time() - int(time.time() * 1000)
