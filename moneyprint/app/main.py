@@ -32,10 +32,10 @@ def main() -> None:
         min_size=(1000, 680),
         background_color="#070c18",
     )
-    api.window = window
+    api._window = window
 
     def on_closed():
-        api.service.stop()
+        api._service.stop()
 
     window.events.closed += on_closed
     webview.start(debug=os.environ.get("MONEYPRINT_DEBUG") == "1")
