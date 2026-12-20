@@ -43,7 +43,7 @@ def cycle(n=900, seed=1):
 
 
 def test_version_and_crypto_only_defaults():
-    assert __version__ == "1.2.0"
+    assert __version__.startswith("1.2.")
     app = validate({})
     assert app["market"] == "crypto"
     assert app["strategy"]["strategy_name"] == "regime"
@@ -218,3 +218,18 @@ def test_no_stock_or_midas_left():
                    if p.suffix in (".py", ".js", ".html"))
     for word in ("midas", "bist", "thyao", "yfinance"):
         assert word not in text, word
+
+
+def test_js_api_exposes_only_methods(tmp_path):
+    """pywebview js_api nesnesini özyinelemeli tarar; pencere ya da servis açık alan olursa
+    Windows'ta arayüz kilitlenir (1.2.0'daki "yanıt vermiyor" hatası)."""
+    import inspect
+
+    from moneyprint.app.api import Api
+
+    api = Api(str(tmp_path))
+    api._window = object()
+    public = [n for n in dir(api) if not n.startswith("_")]
+    assert public and all(inspect.ismethod(getattr(api, n)) for n in public), public
+    assert {"state", "start", "stop", "sync_dataset", "run_history_test"} <= set(public)
+    api._service.store.close()

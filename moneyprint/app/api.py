@@ -54,11 +54,14 @@ def _safe(fn):
 
 
 class Api:
+    # Önemli: pywebview js_api nesnesinin "_" ile başlamayan tüm alanlarını özyinelemeli tarar.
+    # Pencere (Windows'ta .NET nesneleri) ve servis burada açık alan olursa tarama arayüz
+    # iş parçacığını kilitler: "yanıt vermiyor" ve hiçbir tuş çalışmaz. Bu yüzden hepsi "_" ile başlar.
     def __init__(self, folder: str | None = None):
-        self.folder = folder or default_data_folder()
-        self.service = Service(self.folder)
-        self.window = None  # pywebview penceresi (main.py atar)
-        self.update_progress = {"active": False, "done": 0, "total": 0, "error": ""}
+        self._folder = folder or default_data_folder()
+        self._service = Service(self._folder)
+        self._window = None  # pywebview penceresi (main.py atar)
+        self._update_progress = {"active": False, "done": 0, "total": 0, "error": ""}
 
     @_safe
     def version(self):
@@ -66,86 +69,86 @@ class Api:
 
     @_safe
     def state(self):
-        return self.service.state()
+        return self._service.state()
 
     @_safe
     def get_settings(self):
-        return self.service.get_settings()
+        return self._service.get_settings()
 
     @_safe
     def save_settings(self, settings, secrets=None):
-        return self.service.save_settings(settings, secrets)
+        return self._service.save_settings(settings, secrets)
 
     @_safe
     def start(self):
-        self.service.start()
+        self._service.start()
         return True
 
     @_safe
     def stop(self):
-        self.service.stop()
+        self._service.stop()
         return True
 
     @_safe
     def refresh_news(self):
-        return self.service.refresh_news()
+        return self._service.refresh_news()
 
     @_safe
     def optimize(self):
-        return self.service.run_optimize_async()
+        return self._service.run_optimize_async()
 
     @_safe
     def test_telegram(self):
-        self.service._telegram.token = self.service.secrets.get("telegram_token", "")
-        self.service._telegram.chat_id = self.service.secrets.get("telegram_chat_id", "")
-        if not self.service._telegram.enabled:
+        self._service._telegram.token = self._service.secrets.get("telegram_token", "")
+        self._service._telegram.chat_id = self._service.secrets.get("telegram_chat_id", "")
+        if not self._service._telegram.enabled:
             raise ValueError("Önce Telegram token ve chat id gir.")
-        self.service._telegram("✅ MoneyPrint test mesajı")
+        self._service._telegram("✅ MoneyPrint test mesajı")
         return True
 
     @_safe
     def choose_folder(self):
         import webview
 
-        res = self.window.create_file_dialog(webview.FOLDER_DIALOG, directory=self.folder)
+        res = self._window.create_file_dialog(webview.FOLDER_DIALOG, directory=self._folder)
         if not res:
-            return {"folder": self.folder, "changed": False}
+            return {"folder": self._folder, "changed": False}
         new = res[0] if isinstance(res, (list, tuple)) else res
-        was_running = self.service.running
-        self.service.stop()
-        self.service.store.close()
-        self.folder = new
+        was_running = self._service.running
+        self._service.stop()
+        self._service.store.close()
+        self._folder = new
         remember_data_folder(new)
-        self.service = Service(new)
+        self._service = Service(new)
         if was_running:
-            self.service.start()
+            self._service.start()
         return {"folder": new, "changed": True}
 
     @_safe
     def open_folder(self):
         if hasattr(os, "startfile"):
-            os.startfile(self.folder)  # noqa: S606 - Windows gezgini
-        return self.folder
+            os.startfile(self._folder)  # noqa: S606 - Windows gezgini
+        return self._folder
 
     @_safe
     def refresh_data(self):
-        return self.service.refresh_data()
+        return self._service.refresh_data()
 
     @_safe
     def panic(self):
-        return self.service.panic()
+        return self._service.panic()
 
     @_safe
     def unlock(self):
-        return self.service.unlock()
+        return self._service.unlock()
 
     @_safe
     def sync_dataset(self):
-        return self.service.sync_dataset_async()
+        return self._service.sync_dataset_async()
 
     @_safe
     def run_history_test(self):
-        return self.service.run_history_test_async()
+        return self._service.run_history_test_async()
 
     @_safe
     def check_update(self):
@@ -154,21 +157,21 @@ class Api:
     @_safe
     def install_update(self, url, sha_url=""):
         def prog(done, total):
-            self.update_progress.update(done=done, total=total)
+            self._update_progress.update(done=done, total=total)
 
         def worker():
-            self.update_progress = {"active": True, "done": 0, "total": 0, "error": ""}
+            self._update_progress = {"active": True, "done": 0, "total": 0, "error": ""}
             try:
-                self.service.stop()
+                self._service.stop()
                 updater.download_and_restart(url, sha_url, progress=prog)
                 time.sleep(0.5)
                 os._exit(0)  # betik eski exe kapanınca yenisini açar
             except Exception as exc:  # noqa: BLE001
-                self.update_progress.update(active=False, error=str(exc))
+                self._update_progress.update(active=False, error=str(exc))
 
         threading.Thread(target=worker, daemon=True).start()
         return True
 
     @_safe
     def update_status(self):
-        return self.update_progress
+        return self._update_progress
