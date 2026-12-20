@@ -1,0 +1,10 @@
+.env
+bot_state_*.json
+*.tmp
+__pycache__/
+.pytest_cache/
+*.csv
+.venv/
+build/
+dist/
+*.spec
