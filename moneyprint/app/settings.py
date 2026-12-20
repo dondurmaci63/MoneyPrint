@@ -49,7 +49,6 @@ DEFAULTS: dict[str, Any] = {
         "min_score": -0.3,
         "every_minutes": 15,
         "rss": [
-            "https://www.coindesk.com/arc/outboundfeeds/rss/",
             "https://cointelegraph.com/rss",
             "https://decrypt.co/feed",
             "https://www.aa.com.tr/tr/rss/default?cat=ekonomi",
