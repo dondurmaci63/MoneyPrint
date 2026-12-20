@@ -222,3 +222,9 @@ def test_bot_refuses_live_without_confirmation(tmp_path):
     import moneyprint.bot as bot
     with pytest.raises(SystemExit):
         bot.run(Settings(mode="live"), state_path=str(tmp_path / "s.json"), once=True)
+
+
+def test_restricted_location_response_raises():
+    sess = FakeSession({"code": 0, "msg": "Service unavailable from a restricted location"})
+    with pytest.raises(BinanceTRError, match="restricted"):
+        BinanceTRClient(session=sess).klines("BTC_TRY")

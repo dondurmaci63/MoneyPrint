@@ -55,6 +55,9 @@ class BinanceTRClient:
             if payload.get("code") not in (0, "0", 200, "200"):
                 msg = payload.get("msg") or payload.get("message") or "bilinmeyen hata"
                 raise BinanceTRError(f"Binance TR hatası {payload.get('code')}: {msg}")
+            if "data" not in payload:
+                # ör. bölge kısıtlaması: code 0 ama data yok, sadece açıklama var
+                raise BinanceTRError(f"Binance TR beklenmeyen yanıt: {payload.get('msg') or payload}")
             return payload.get("data")
         return payload
 
