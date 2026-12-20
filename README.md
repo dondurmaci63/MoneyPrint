@@ -19,7 +19,7 @@ Kripto (Binance TR) ve Borsa İstanbul için risk yönetimli al-sat uygulaması.
 
 Kaynak koddan çalıştırmak için: `pip install -r requirements-app.txt` ve `python MoneyPrint.pyw`.
 
-Yeni sürüm yayınlamak: `moneyprint/__init__.py` içindeki sürümü artır, `vX.Y.Z` etiketi at. GitHub Actions exe'yi derleyip Release'e ekler.
+Yeni sürüm yayınlamak: `moneyprint/__init__.py` içindeki sürümü artır ve main'e birleştir. GitHub Actions exe'yi derleyip o sürüm için Release oluşturur; uygulama da "Tek tıkla güncelle" butonunu gösterir.
 
 ## Komut satırı botu
 
