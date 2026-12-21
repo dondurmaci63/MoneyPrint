@@ -75,11 +75,18 @@ jobs:
           Get-Process MoneyPrint -ErrorAction SilentlyContinue | Stop-Process -Force
           $exe = Join-Path $env:LOCALAPPDATA "Programs\MoneyPrint\MoneyPrint.exe"
           if (-not (Test-Path $exe)) { Write-Error "Kurulan exe bulunamadı: $exe"; exit 1 }
+          # Gerçek pencerede tuşlara basılır; arayüz donarsa (1.2.0 hatası) sonuç dosyası oluşmaz ve derleme düşer
+          $env:MONEYPRINT_SELFTEST = Join-Path $env:RUNNER_TEMP "selftest.json"
           $app = Start-Process $exe -PassThru
-          Start-Sleep -Seconds 20
-          if ($app.HasExited -and $app.ExitCode -ne 0) { Write-Error "Uygulama hata koduyla kapandı: $($app.ExitCode)"; exit 1 }
-          if (-not $app.HasExited) { Stop-Process -Id $app.Id -Force }
-          Write-Output "Kurulum ve açılış başarılı"
+          $null = $app.Handle
+          $closed = $app.WaitForExit(90000)
+          if (-not $closed) { Stop-Process -Id $app.Id -Force }
+          if (-not (Test-Path $env:MONEYPRINT_SELFTEST)) { Write-Error "Arayüz tepki vermedi (donma)"; exit 1 }
+          $r = Get-Content $env:MONEYPRINT_SELFTEST -Raw -Encoding utf8
+          Write-Output $r
+          if (-not ($r | ConvertFrom-Json).ok) { Write-Error "Arayüz tuş testi başarısız"; exit 1 }
+          if (-not $closed) { Write-Error "Uygulama kapanmadı"; exit 1 }
+          Write-Output "Kurulum, açılış ve tuş testi başarılı"
       - name: SHA-256 doğrulama dosyası
         shell: pwsh
         run: |

@@ -60,6 +60,7 @@ class Api:
     def __init__(self, folder: str | None = None):
         self._folder = folder or default_data_folder()
         self._service = Service(self._folder)
+        self._quitting = False
         self._window = None  # pywebview penceresi (main.py atar)
         self._update_progress = {"active": False, "done": 0, "total": 0, "error": ""}
 
@@ -115,19 +116,22 @@ class Api:
             return {"folder": self._folder, "changed": False}
         new = res[0] if isinstance(res, (list, tuple)) else res
         was_running = self._service.running
-        self._service.stop()
+        self._service.shutdown()
         self._service.store.close()
         self._folder = new
         remember_data_folder(new)
         self._service = Service(new)
+        self._service.resume()
         if was_running:
             self._service.start()
         return {"folder": new, "changed": True}
 
     @_safe
-    def open_folder(self):
+    def open_folder(self, sub=""):
+        # yalnızca bilinen alt klasör: arayüzden gelen yol doğrudan açılmaz
+        path = os.path.join(self._folder, "reports") if sub == "reports" else self._folder
         if hasattr(os, "startfile"):
-            os.startfile(self._folder)  # noqa: S606 - Windows gezgini
+            os.startfile(path)  # noqa: S606 - Windows gezgini
         return self._folder
 
     @_safe
@@ -147,8 +151,23 @@ class Api:
         return self._service.sync_dataset_async()
 
     @_safe
-    def run_history_test(self):
-        return self._service.run_history_test_async()
+    def run_history_test(self, start_year=None):
+        return self._service.run_history_test_async(int(start_year) if start_year else None)
+
+    @_safe
+    def set_learning(self, on):
+        return self._service.set_learning(bool(on))
+
+    @_safe
+    def quit(self):
+        """Uygulamadan tamamen çıkar (öğrenme modu açıkken pencere kapatmak yalnızca simge durumuna alır)."""
+        self._quitting = True
+        threading.Thread(target=self._window.destroy, daemon=True).start()
+        return True
+
+    @_safe
+    def best_settings(self, answers, apply=False):
+        return self._service.best_settings(answers or {}, bool(apply))
 
     @_safe
     def check_update(self):
@@ -162,7 +181,7 @@ class Api:
         def worker():
             self._update_progress = {"active": True, "done": 0, "total": 0, "error": ""}
             try:
-                self._service.stop()
+                self._service.shutdown()
                 updater.download_and_restart(url, sha_url, progress=prog)
                 time.sleep(0.5)
                 os._exit(0)  # betik eski exe kapanınca yenisini açar

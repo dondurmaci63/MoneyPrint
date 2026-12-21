@@ -7,7 +7,7 @@ from typing import Sequence
 
 from .broker import PaperBroker
 from .config import Settings
-from .engine import Engine
+from .engine import CASH_SYMBOL, Engine
 from .models import Candle
 
 
@@ -60,11 +60,15 @@ def run_backtest(settings: Settings, data: dict[str, Sequence[Candle]], start_ts
     broker = PaperBroker(settings.initial_capital, settings.fee_rate)
     engine = Engine(settings, broker, sentiment=sentiment)
     timeline = sorted({c.close_time for candles in data.values() for c in candles if c.close_time >= start_ts})
+    cash_prices = {c.close_time: c.close for c in data.get(CASH_SYMBOL, [])} if settings.cash_usdt else {}
+    data = {k: v for k, v in data.items() if k != CASH_SYMBOL}
     index = {sym: 0 for sym in data}
     # Göstergeler her sembol için tüm seride bir kez hesaplanır (çok daha hızlı)
     prepared = {sym: engine.strategy.prepare(candles) for sym, candles in data.items()}
     warm = engine.strategy.warmup
     for ts in timeline:
+        if ts in cash_prices:
+            engine.on_cash_price(ts, cash_prices[ts])
         for sym, candles in data.items():
             i = index[sym]
             if i == 0:
@@ -87,6 +91,8 @@ def run_backtest(settings: Settings, data: dict[str, Sequence[Candle]], start_ts
     for sym in list(engine.positions):
         last = data[sym][-1]
         engine._close(sym, last.close, last.close_time, "test sonu")
+    if engine.usdt_qty > 0:
+        engine.unpark_cash(float("inf"))
     if timeline:
         engine.equity_curve.append((timeline[-1], engine.broker.cash))
     return engine

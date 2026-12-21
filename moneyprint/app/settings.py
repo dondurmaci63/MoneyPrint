@@ -7,12 +7,16 @@ from typing import Any
 
 from ..config import Settings
 
-STRATEGY_KEYS = ["strategy_name", "regime_ensemble", "regime_band", "ema_fast", "ema_slow", "ema_trend", "rsi_max_entry", "bb_period", "bb_k",
+STRATEGY_KEYS = ["strategy_name", "regime_ensemble", "regime_band", "regime_lengths", "regime_buy_votes",
+                 "regime_sell_votes", "ema_fast", "ema_slow", "ema_trend", "rsi_max_entry", "bb_period", "bb_k",
                  "rsi_low", "donchian", "stop_atr", "take_profit_atr", "trailing_atr"]
 
 # 1.2 varsayılanları 5 yıllık geçmiş testin sonuçlarına göre seçildi (README > 5 yıllık test):
 # günlük mumlar, TL pariteleri (Binance TR'de yalnızca _TRY pariteleri var), rejim takibi stratejisi.
+SETTINGS_VERSION = 3  # 1.0/1.1 = yok, 1.2+ = 3
+
 DEFAULTS: dict[str, Any] = {
+    "settings_version": SETTINGS_VERSION,
     "market": "crypto",
     "mode": "paper",  # paper | live
     "crypto": {
@@ -22,6 +26,8 @@ DEFAULTS: dict[str, Any] = {
     },
     "risk": {
         "reinvest_ratio": 1.0,
+        "exposure": 1.0,  # rejim takibinde sermayenin piyasaya girecek en fazla oranı
+        "cash_usdt": True,  # boştaki TL'yi USDT'de tut (5 yıllık testte TL erimesine karşı +%10-35)
         "risk_per_trade": 0.01,
         "max_position_pct": 0.25,
         "max_open_positions": 3,
@@ -32,6 +38,11 @@ DEFAULTS: dict[str, Any] = {
         "strategy_name": "regime",  # regime | trend | meanrev | breakout
         "regime_ensemble": True,
         "regime_band": 0.02,
+        # 1.3: daha hızlı oylama. 5 yılda TL'de +%620 / düşüş %33 (eski 50-200: +%345 / %42),
+        # USDT paritelerinde ve 2024 sonrası dönemde de eskisinden iyi.
+        "regime_lengths": "20,30,50,100",
+        "regime_buy_votes": 3,
+        "regime_sell_votes": 1,
         "ema_fast": 12,
         "ema_slow": 26,
         "ema_trend": 100,
@@ -78,7 +89,10 @@ DEFAULTS: dict[str, Any] = {
         # Herkese açık Telegram kanal kullanıcı adları (t.me/<ad>)
         "telegram_channels": [],
     },
-    "notify": {"telegram": False},
+    "notify": {"telegram": False, "daily_summary": True},
+    "learning_mode": False,  # arkada sürekli sahte işlemle öğren
+    "autostart": False,  # Windows açılışında uygulamayı aç
+    "autorun": False,  # uygulama açılınca botu kendiliğinden başlat
     "ui": {"theme": "dark"},
 }
 
@@ -100,17 +114,64 @@ def deep_merge(base: dict, override: dict) -> dict:
     return out
 
 
+OLD_DEFAULT_SYMBOLS = (["BTC_TRY", "ETH_TRY"], ["BTC_TRY"])
+
+
+def migrate(raw: dict) -> dict:
+    """Eski sürümün kayıtlı ayarlarını yeni sürüme taşır.
+
+    1.0/1.1 ayarları saatlik mum, 2 parite ve kısa stop/hedef içeriyordu. Bunlar 1.2'nin günlük rejim
+    stratejisiyle birlikte kalınca bot zarar ediyordu (5 yıllık testte -%50). Bütçe, risk, haber,
+    bildirim ve anahtarlar korunur; strateji, mum aralığı ve korumalar 1.2 varsayılanlarına geçer.
+    """
+    raw = copy.deepcopy(raw or {})
+    if int(raw.get("settings_version", 0) or 0) >= SETTINGS_VERSION:
+        return raw
+    if raw:
+        crypto = raw.setdefault("crypto", {})
+        crypto["interval"] = DEFAULTS["crypto"]["interval"]
+        if not crypto.get("symbols") or crypto.get("symbols") in OLD_DEFAULT_SYMBOLS:
+            crypto["symbols"] = list(DEFAULTS["crypto"]["symbols"])
+        raw["strategy"] = copy.deepcopy(DEFAULTS["strategy"])
+        raw["protections"] = copy.deepcopy(DEFAULTS["protections"])
+        raw["optimized"] = {"crypto": {}}
+        raw["optimize_every_hours"] = DEFAULTS["optimize_every_hours"]
+    raw["settings_version"] = SETTINGS_VERSION
+    return raw
+
+
+def warnings(app: dict) -> list[str]:
+    """Birlikte kötü çalışan ayar kombinasyonları için kullanıcıya uyarılar."""
+    out = []
+    p = strategy_params(app, "crypto")
+    interval = app["crypto"]["interval"]
+    if p.get("strategy_name") == "regime":
+        if interval != "1d":
+            out.append(f"Rejim takibi günlük (1d) mum için tasarlandı; şu an {interval}. "
+                       "Saatlik mumda çok fazla işlem açar ve testte zarar etti.")
+        if float(p.get("take_profit_atr", 1000)) < 50:
+            out.append("Rejim takibinde kâr al hedefi kapalı olmalı (1000). Kısa hedef yükselişleri erken keser.")
+        if float(p.get("stop_atr", 6)) < 4:
+            out.append("Rejim takibinde stop en az 4 ATR olmalı; dar stop normal dalgalanmada satar.")
+    if len(app["crypto"]["symbols"]) < 3:
+        out.append("3'ten az parite riski tek coine toplar; 5 yıllık testte 6 parite daha dengeliydi.")
+    return out
+
+
 def validate(s: dict) -> dict:
     """Kullanıcının girdiği değerleri güvenli aralıklara çeker."""
-    s = deep_merge(DEFAULTS, s)
+    s = deep_merge(DEFAULTS, migrate(s))
     s["market"] = "crypto"
     s.pop("stock", None)
+    s["optimized"] = {"crypto": dict((s.get("optimized") or {}).get("crypto") or {})}
     if s["mode"] not in ("paper", "live"):
         s["mode"] = "paper"
     r = s["risk"]
     r["reinvest_ratio"] = min(max(float(r["reinvest_ratio"]), 0.0), 1.0)
     r["risk_per_trade"] = min(max(float(r["risk_per_trade"]), 0.001), 0.05)
     r["max_position_pct"] = min(max(float(r["max_position_pct"]), 0.01), 1.0)
+    r["exposure"] = min(max(float(r.get("exposure", 1.0)), 0.1), 1.0)
+    r["cash_usdt"] = bool(r.get("cash_usdt", True))
     r["max_open_positions"] = int(min(max(int(r["max_open_positions"]), 1), 20))
     r["daily_loss_limit"] = min(max(float(r["daily_loss_limit"]), 0.005), 0.2)
     c = s["crypto"]
@@ -126,6 +187,15 @@ def validate(s: dict) -> dict:
         st["strategy_name"] = "regime"
     st["regime_band"] = min(max(float(st["regime_band"]), 0.0), 0.2)
     st["regime_ensemble"] = bool(st["regime_ensemble"])
+    try:
+        lens = sorted({int(x) for x in str(st["regime_lengths"]).replace(" ", "").split(",") if x})
+    except ValueError:
+        lens = []
+    lens = [n for n in lens if 2 <= n <= 400]
+    st["regime_lengths"] = ",".join(map(str, lens)) if len(lens) >= 2 else DEFAULTS["strategy"]["regime_lengths"]
+    n_len = len(st["regime_lengths"].split(","))
+    st["regime_buy_votes"] = int(min(max(int(st["regime_buy_votes"]), 1), n_len))
+    st["regime_sell_votes"] = int(min(max(int(st["regime_sell_votes"]), 0), st["regime_buy_votes"] - 1))
     st["ema_fast"] = int(st["ema_fast"])
     st["ema_slow"] = max(int(st["ema_slow"]), st["ema_fast"] + 1)
     st["ema_trend"] = int(st["ema_trend"])
@@ -172,6 +242,10 @@ def engine_settings(app: dict, secrets: dict, market: str, params: dict | None =
         strategy_name=str(p.get("strategy_name", "regime")),
         regime_ensemble=bool(p.get("regime_ensemble", True)),
         regime_band=float(p.get("regime_band", 0.02)),
+        regime_lengths=str(p.get("regime_lengths", DEFAULTS["strategy"]["regime_lengths"])),
+        regime_buy_votes=int(p.get("regime_buy_votes", 3)),
+        regime_sell_votes=int(p.get("regime_sell_votes", 1)),
+        cash_usdt=bool(r.get("cash_usdt", False)),
         ema_fast=int(p["ema_fast"]),
         ema_slow=int(p["ema_slow"]),
         ema_trend=int(p["ema_trend"]),
@@ -195,7 +269,7 @@ def engine_settings(app: dict, secrets: dict, market: str, params: dict | None =
         kill_drawdown=pr["kill_drawdown"],
         max_order_value=pr["max_order_value"],
         # rejim stratejisinde sermaye pariteler arasında eşit bölünür
-        max_position_pct=(1.0 / max(len(m["symbols"]), 1)) if p.get("strategy_name", "regime") == "regime"
+        max_position_pct=(float(r.get("exposure", 1.0)) / max(len(m["symbols"]), 1)) if p.get("strategy_name", "regime") == "regime"
         else r["max_position_pct"],
         max_open_positions=max(len(m["symbols"]), 1) if p.get("strategy_name", "regime") == "regime"
         else r["max_open_positions"],

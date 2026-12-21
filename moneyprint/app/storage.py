@@ -10,6 +10,7 @@
 
 from __future__ import annotations
 
+import csv
 import json
 import os
 import sqlite3
@@ -134,6 +135,17 @@ class DataStore:
 
     # --- işlemler, sinyaller, optimizasyon, değer ---------------------------
     def add_trade(self, market: str, mode: str, d: dict) -> None:
+        path = self.path("reports", "islemler.csv")
+        fresh = not os.path.exists(path)
+        sig = d.get("signal_price") or d["price"]
+        with open(path, "a", encoding="utf-8-sig" if fresh else "utf-8", newline="") as f:
+            w = csv.writer(f)
+            if fresh:
+                w.writerow(["zaman", "mod", "parite", "yon", "sinyal_fiyati", "gerceklesen", "sapma_yuzde", "adet",
+                            "kar_zarar", "neden"])
+            w.writerow([time.strftime("%Y-%m-%d %H:%M", time.localtime(d["ts"] / 1000)), mode, d["symbol"], d["side"],
+                        sig, d["price"], round((d["price"] / sig - 1) * 100, 4) if sig else 0, d["qty"],
+                        round(d["pnl"], 2), d["reason"]])
         self._exec("INSERT INTO trades (ts,market,mode,symbol,side,price,qty,pnl,reason) VALUES (?,?,?,?,?,?,?,?,?)",
                    (d["ts"], market, mode, d["symbol"], d["side"], d["price"], d["qty"], d["pnl"], d["reason"]))
 

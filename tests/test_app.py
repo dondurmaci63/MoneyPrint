@@ -36,7 +36,7 @@ def test_validate_clamps_and_defaults():
 
 
 def test_optimized_params_used_only_when_auto():
-    app = validate({"optimized": {"crypto": {"ema_fast": 8}}})
+    app = validate({"settings_version": 3, "optimized": {"crypto": {"ema_fast": 8}}})
     assert strategy_params(app, "crypto")["ema_fast"] == 8
     app["auto_optimize"] = False
     assert strategy_params(app, "crypto")["ema_fast"] == DEFAULTS["strategy"]["ema_fast"]
