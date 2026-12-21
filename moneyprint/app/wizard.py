@@ -4,8 +4,8 @@ ve hedefe en uygun ayarı seçer.
 Adaylar hep 5 yıllık testte en iyi çıkan günlük rejim takibidir; değişen şeyler hangi pariteler,
 sermayenin ne kadarının piyasaya gireceği (exposure) ve rejim bandıdır. Seçim kuralı:
 - Önce kullanıcının dayanabileceği en büyük düşüşü aşmayan adaylar,
-- sonra hedefe göre skor: koruma = getiri - 1.0 x düşüş, dengeli = getiri - 0.5 x düşüş,
-  büyüme = getiri - 0.2 x düşüş.
+- sonra hedefe göre skor: yıllık getiri - ağırlık x en büyük düşüş
+  (ağırlık: koruma 2.0, dengeli 1.0, büyüme 0.2).
 Veri yoksa hedefe göre sabit bir ayar seti kullanılır. Geçmiş sonuç gelecek garantisi değildir.
 """
 
@@ -15,13 +15,14 @@ import copy
 import itertools
 from typing import Callable
 
+from ..engine import CASH_SYMBOL
 from ..models import Candle
 from . import history_test
 from .settings import DEFAULTS, engine_settings, validate
 
 GOALS = {
-    "koruma": {"name": "Paramı korumak", "dd_weight": 1.0},
-    "dengeli": {"name": "Dengeli büyüme", "dd_weight": 0.5},
+    "koruma": {"name": "Paramı korumak", "dd_weight": 2.0},
+    "dengeli": {"name": "Dengeli büyüme", "dd_weight": 1.0},
     "buyume": {"name": "En yüksek büyüme", "dd_weight": 0.2},
 }
 PAIR_SETS = {
@@ -80,10 +81,11 @@ def recommend(app: dict, answers: dict, data: dict[str, list[Candle]],
     for i, (name, pairs, exp, band) in enumerate(combos):
         cand = build(app, answers, pairs, exp, band)
         s = engine_settings(cand, {}, "crypto")
-        r = history_test.run(s, {k: data[k] for k in pairs})
-        results.append({"pariteler": name, "yatirim_orani": exp, "getiri": round(r["getiri"], 1),
+        r = history_test.run(s, {k: data[k] for k in [*pairs, CASH_SYMBOL] if k in data})
+        yearly = ((max(1 + r["getiri"] / 100, 0.01)) ** (1 / max(r["yil_sayisi"], 0.25)) - 1) * 100
+        results.append({"yillik": round(yearly, 1), "pariteler": name, "yatirim_orani": exp, "getiri": round(r["getiri"], 1),
                         "max_dusus": round(r["max_dusus"], 1), "islem": r["islem"],
-                        "skor": round(r["getiri"] - weight * r["max_dusus"], 1),
+                        "skor": round(yearly - weight * r["max_dusus"], 1),
                         "baslangic": r["baslangic"], "bitis": r["bitis"], "_pairs": pairs, "_band": band})
         if progress:
             progress(i + 1, len(combos))

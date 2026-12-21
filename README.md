@@ -20,17 +20,31 @@ Binance TR için risk yönetimli, otomatik kripto al-sat uygulaması. Önce **pa
 
 Binance TR'de yalnızca TL pariteleri var (BTC_TRY, ETH_TRY ...). Varsayılan: BTC, ETH, SOL, XRP, AVAX, BNB.
 
-## 5 yıllık test (1.2)
+## Geçmiş veri testi (1.3)
 
-6 TL paritesi, Binance arşivi, komisyon %0.1 + kayma %0.05, 2022-06 → 2026-11:
+6 TL paritesi, Binance arşivi, komisyon %0.1 + kayma %0.05, 2022-06 → 2026-11, kârın tamamı yeniden yatırılır:
 
 | | Getiri (TL) | En büyük düşüş |
 |---|---|---|
-| 1.1 (saatlik, kısa vade, aylık optimizasyon) | -30% | 35% |
-| **1.2 rejim takibi (günlük, 4 EMA oylaması)** | **+323%** | **39%** |
+| 1.2 rejim takibi (EMA 50/100/150/200) | +345% | 42% |
+| **1.3 rejim takibi (EMA 20/30/50/100, boş para USDT'de)** | **+679%** | **31%** |
 | Al ve tut (eşit ağırlık) | +522% | 59% |
+| Sadece USDT tut | +202% | - |
 
-Sonuç: kısa vadeli al-sat komisyon sonrası zarar etti. Uzun vadeli rejim takibi piyasaya yakın kazanç sağlarken büyük düşüşlerde nakde geçip kaybı azalttı. Ama yükselişlerin başını kaçırdığı için al-tuttan geride kaldı. TL'nin değer kaybı da getirinin bir kısmını açıklıyor. Geçmiş sonuç gelecek garantisi değildir.
+Bu sayıları okurken:
+
+- Getirinin büyük kısmı TL'nin değer kaybından geliyor. USDT bu dönemde TL karşısında yaklaşık üçe katlandı.
+- Dönemin ilk yarısında bot al-tutun gerisinde kaldı, farkı ikinci yarıdaki düşüşlerde yarattı.
+- Ayarlar aynı veride 25'ten fazla deneme arasından seçildi, bu yüzden gelecekteki sonuç büyük ihtimalle daha düşük olur.
+- İşlemlerin yalnızca yaklaşık %30'u kârla kapanıyor. Kazanç az sayıdaki büyük trendden geliyor.
+
+Geçmiş sonuç gelecek garantisi değildir.
+
+## Öğrenme modu ve raporlar
+
+Öğrenme sayfasındaki anahtar açıkken uygulama sahte parayla sürekli deneme yapar ve ayarlarını rakip ayarlarla yarıştırır. Gerçek para kullanmaz. İyi çıkan adaylar, ayrı tutulan dönemde optimizasyonun testini geçmeden kullanılmaz. Pencere kapatılınca simge durumunda çalışmaya devam eder, tamamen kapatmak için menüdeki **Çıkış** kullanılır.
+
+Veri klasöründeki `reports/`: `islemler.csv` (sinyal ve gerçekleşen fiyat farkı dahil), `gecmis_test_gunlugu.csv`, `optimizasyon_gunlugu.csv`, `testler/` ve `ogrenme/`.
 
 Kaynak koddan çalıştırmak için: `pip install -r requirements-app.txt` ve `python MoneyPrint.pyw`.
 
@@ -112,5 +126,9 @@ pytest
 - [x] 1.2: sadece Binance TR kripto (Midas/BIST kaldırıldı), TL pariteleri
 - [x] 1.2: rejim takibi stratejisi (varsayılan), 5 yıllık veri seti, uygulama içi geçmiş test
 - [x] 1.2: Windows kurulum dosyası ve sessiz tek tık güncelleme
+- [x] 1.3: "En iyi ayarlar" sihirbazı, eski ayarların otomatik taşınması, uyumsuz ayar uyarıları
+- [x] 1.3: bot ve al-tut grafiği, strateji karşılaştırması, boş TL'yi USDT'de tutma
+- [x] 1.3: öğrenme modu, tüm test ve işlemlerin dosyaya kaydı, günlük Telegram özeti
+- [x] 1.3: borsanın en düşük emir tutarı kontrolü, Windows ile açılma, CI'da gerçek pencerede tuş testi
 - [ ] X (Twitter) kaynağı (ücretli API gerekiyor)
 - [ ] Yapay zekâ ile daha derin haber analizi

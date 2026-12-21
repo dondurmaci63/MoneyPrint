@@ -29,7 +29,9 @@ COMMON = {
 }
 SPACE = {
     "regime": {"regime_ensemble": [True, True, False], "regime_band": [0.0, 0.01, 0.02, 0.03, 0.05],
-               "ema_trend": [100, 150, 200], "stop_atr": [4.0, 6.0, 8.0], "take_profit_atr": [1000.0],
+               "ema_trend": [100, 150, 200],
+               "regime_lengths": ["20,30,50,100", "10,20,50,100", "15,30,60,120", "50,100,150,200"],
+               "stop_atr": [4.0, 6.0, 8.0], "take_profit_atr": [1000.0],
                "trailing_atr": [0.0]},
     "trend": {"ema_fast": [5, 8, 10, 12, 15, 20], "ema_slow": [20, 26, 30, 40, 50, 60],
               "rsi_max_entry": [60.0, 65.0, 70.0, 75.0, 80.0]},
@@ -60,7 +62,7 @@ def score(engine) -> tuple[float, float]:
     return sc, ret
 
 
-def _apply(base: Settings, params: dict) -> Settings:
+def apply_params(base: Settings, params: dict) -> Settings:
     fields = {f.name for f in dataclasses.fields(Settings)}
     return dataclasses.replace(base, **{k: v for k, v in params.items() if k in fields})
 
@@ -79,7 +81,8 @@ def sample(rng: random.Random, strategy: str | None = None) -> dict:
 
 def optimize(base: Settings, data: dict[str, Sequence[Candle]], current: dict,
              trials: int = 60, seed: int | None = None,
-             progress: Callable[[int, int], None] | None = None, min_candles: int = 300) -> Result:
+             progress: Callable[[int, int], None] | None = None, min_candles: int = 300,
+             extra: Sequence[dict] = ()) -> Result:
     data = {k: v for k, v in data.items() if len(v) >= min_candles}
     if not data:
         return Result(current, 0, 0, 0, False, f"yeterli veri yok (sembol başına en az {min_candles} mum gerekli)")
@@ -89,13 +92,13 @@ def optimize(base: Settings, data: dict[str, Sequence[Candle]], current: dict,
     train = {k: [c for c in v if c.close_time < cuts[0]] for k, v in data.items()}
 
     def train_score(p: dict) -> float:
-        return score(run_backtest(_apply(base, p), train))[0]
+        return score(run_backtest(apply_params(base, p), train))[0]
 
     def folds(p: dict) -> tuple[float, float, list[float]]:
         scores, rets = [], []
         for start, end in zip(cuts[:-1], cuts[1:]):
             window = {k: [c for c in v if c.close_time <= end] for k, v in data.items()}
-            sc, ret = score(run_backtest(_apply(base, p), window, start_ts=start))
+            sc, ret = score(run_backtest(apply_params(base, p), window, start_ts=start))
             scores.append(sc)
             rets.append(ret)
         robust = statistics.mean(scores) - 0.5 * (statistics.pstdev(scores) if len(scores) > 1 else 0)
@@ -103,7 +106,7 @@ def optimize(base: Settings, data: dict[str, Sequence[Candle]], current: dict,
 
     rng = random.Random(seed)
     # Her stratejiden en az birkaç aday olsun
-    candidates = [current] + [sample(rng, name) for name in SPACE for _ in range(3)]
+    candidates = [current] + list(extra) + [sample(rng, name) for name in SPACE for _ in range(3)]
     candidates += [sample(rng) for _ in range(max(0, trials - len(candidates) + 1))]
     total = len(candidates) + 7
     scored = []

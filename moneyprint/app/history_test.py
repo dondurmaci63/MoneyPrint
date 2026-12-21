@@ -50,20 +50,22 @@ def _thin(curve: list, n: int = 300) -> list:
     return curve[:: max(1, len(curve) // n)] + (curve[-1:] if curve else [])
 
 
-def _start(data: dict[str, list[Candle]], warmup: int, start_year: int | None) -> int:
+def _start(data: dict[str, list[Candle]], warmup: int, start_year: int | None, start_ts: int = 0) -> int:
     start = max(v[warmup].close_time for v in data.values())
+    start = max(start, start_ts)
     if start_year:
         start = max(start, calendar.timegm((int(start_year), 1, 1, 0, 0, 0)) * 1000)
     return start
 
 
 def run(settings: Settings, data: dict[str, list[Candle]], warmup: int = 210,
-        start_year: int | None = None) -> dict:
-    cash = data.get(CASH_SYMBOL) if settings.cash_usdt else None
+        start_year: int | None = None, start_ts: int = 0) -> dict:
+    usd_prices = data.get(CASH_SYMBOL) or []
+    cash = usd_prices if settings.cash_usdt else None
     data = {k: v for k, v in data.items() if len(v) > warmup + 30 and k != CASH_SYMBOL}
     if not data:
         raise ValueError("Veri seti boş. Önce 'Veri setini indir'e bas.")
-    start = _start(data, warmup, start_year)
+    start = _start(data, warmup, start_year, start_ts)
     if start >= max(v[-1].close_time for v in data.values()):
         raise ValueError("Seçilen dönem için veri yok.")
     e = run_backtest(settings, {**data, CASH_SYMBOL: cash} if cash else data, start_ts=start)
@@ -78,6 +80,11 @@ def run(settings: Settings, data: dict[str, list[Candle]], warmup: int = 210,
             yearly[str(y)] = (pts[-1] / prev - 1) * 100  # bir önceki yıl sonuna göre
             prev = pts[-1]
     cap = settings.initial_capital
+    end = max(v[-1].close_time for v in data.values())
+    # Dolar bazında karşılaştırma: TL getirisi büyük ölçüde TL'nin değer kaybından gelebilir
+    usd = [c.close for c in usd_prices if start <= c.close_time <= end]
+    usd_hold = (usd[-1] / usd[0] - 1) * 100 if len(usd) > 1 else None
+    in_usd = ((1 + s["getiri_yuzde"] / 100) / (1 + usd_hold / 100) - 1) * 100 if usd_hold is not None else None
     return {
         "ts": int(time.time()),
         "baslangic": time.strftime("%Y-%m-%d", time.gmtime(start / 1000)),
@@ -88,13 +95,15 @@ def run(settings: Settings, data: dict[str, list[Candle]], warmup: int = 210,
         "usdt_nakit": bool(cash),
         "getiri": s["getiri_yuzde"], "max_dusus": s["max_dusus_yuzde"], "islem": s["islem_sayisi"],
         "kazanma": s["kazanma_orani"], "al_tut": bh, "al_tut_dusus": bh_dd, "yillik": yearly,
+        "usdt_tut": usd_hold, "dolar_getiri": in_usd, "yil_sayisi": round((end - start) / (365.25 * 86_400_000), 2),
         "kilit": (time.strftime("%Y-%m-%d", time.gmtime(e.killed_at / 1000)) if e.killed else ""),
         "egri": [(t, round(v, 2)) for t, v in _thin(curve)],
         "al_tut_egri": [(t, round(v * cap, 2)) for t, v in _thin(bh_curve)],
     }
 
 
-def compare(settings: Settings, data: dict[str, list[Candle]], start_year: int | None = None) -> list[dict]:
+def compare(settings: Settings, data: dict[str, list[Candle]], start_year: int | None = None,
+            start_ts: int = 0) -> list[dict]:
     """Dört stratejiyi aynı veri ve dönemde yan yana dener (her biri kendi makul ayarıyla)."""
     out = []
     for name, extra in COMPARE.items():
@@ -102,7 +111,7 @@ def compare(settings: Settings, data: dict[str, list[Candle]], start_year: int |
         if name != "regime":
             s = dataclasses.replace(s, max_position_pct=0.25, max_open_positions=3, sizing="risk")
         try:
-            r = run(s, data, start_year=start_year)
+            r = run(s, data, start_year=start_year, start_ts=start_ts)
         except ValueError:
             continue
         out.append({"strateji": name, "getiri": round(r["getiri"], 1), "max_dusus": round(r["max_dusus"], 1),

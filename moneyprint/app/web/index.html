@@ -13,13 +13,14 @@
       <img src="logo.svg" alt="" class="brand-logo">
       <div>
         <div class="brand-name">MoneyPrint</div>
-        <div class="brand-ver" id="version">v1.2.1</div>
+        <div class="brand-ver" id="version">v…</div>
       </div>
     </div>
     <nav class="nav">
       <button class="nav-item active" data-view="dashboard"><span class="ico">◧</span>Panel</button>
       <button class="nav-item" data-view="trades"><span class="ico">⇄</span>İşlemler</button>
       <button class="nav-item" data-view="history"><span class="ico">◷</span>Geçmiş test</button>
+      <button class="nav-item" data-view="learning"><span class="ico">◉</span>Öğrenme</button>
       <button class="nav-item" data-view="news"><span class="ico">✦</span>Haberler</button>
       <button class="nav-item" data-view="brain"><span class="ico">⚙</span>Akıllı ayar</button>
       <button class="nav-item" data-view="settings"><span class="ico">☰</span>Ayarlar</button>
@@ -32,6 +33,7 @@
         <div class="update-prog hidden" id="updateProg"><div class="bar"><i id="updateBar"></i></div></div>
       </div>
       <button class="link-btn" id="checkUpdate">Güncellemeleri denetle</button>
+      <button class="link-btn" id="quitBtn">Çıkış</button>
       <div class="disclaimer">Yatırım tavsiyesi değildir. Kazanç garantisi yoktur.</div>
     </div>
   </aside>
@@ -50,6 +52,7 @@
     </header>
 
     <div id="toast" class="toast hidden"></div>
+    <div id="warnBox" class="callout callout-warn hidden"></div>
 
     <!-- PANEL -->
     <section class="view" id="view-dashboard">
@@ -96,7 +99,7 @@
       <div class="card">
         <div class="card-head"><h3>Açık pozisyonlar</h3><span class="muted" id="posCount"></span></div>
         <table class="table" id="posTable">
-          <thead><tr><th>Varlık</th><th>Pazar</th><th>Adet</th><th>Giriş</th><th>Şimdi</th><th>Stop</th><th>Hedef</th><th>K/Z</th></tr></thead>
+          <thead><tr><th>Varlık</th><th>Adet</th><th>Giriş</th><th>Şimdi</th><th>Stop</th><th>Hedef</th><th>K/Z</th></tr></thead>
           <tbody></tbody>
         </table>
         <div class="empty hidden" id="posEmpty">Açık pozisyon yok. Bot uygun fırsatı bekliyor.</div>
@@ -119,7 +122,7 @@
       <div class="card">
         <div class="card-head"><h3>İşlem geçmişi</h3><span class="muted">paper işlemler sahte parayla yapılır</span></div>
         <table class="table" id="tradeTable">
-          <thead><tr><th>Zaman</th><th>Pazar</th><th>Mod</th><th>Varlık</th><th>Yön</th><th>Fiyat</th><th>Adet</th><th>K/Z</th><th>Neden</th></tr></thead>
+          <thead><tr><th>Zaman</th><th>Mod</th><th>Varlık</th><th>Yön</th><th>Fiyat</th><th>Adet</th><th>K/Z</th><th>Neden</th></tr></thead>
           <tbody></tbody>
         </table>
         <div class="empty hidden" id="tradeEmpty">Henüz işlem yok.</div>
@@ -137,19 +140,24 @@
           <div class="opt-status"><div class="bar"><i id="dataBar"></i></div><div class="muted" id="dataMsg"></div></div>
         </div>
         <div class="card">
-          <div class="card-head"><h3>Geçmiş test</h3><button class="btn btn-gold btn-sm" id="testBtn">Testi çalıştır</button></div>
+          <div class="card-head"><h3>Geçmiş test</h3>
+            <div class="head-actions">
+              <select id="testYear" class="select-sm"><option value="">Tüm dönem</option></select>
+              <button class="btn btn-gold btn-sm" id="testBtn">Testi çalıştır</button>
+            </div></div>
           <div class="muted" id="testMsg">Henüz test yapılmadı.</div>
         </div>
       </div>
       <div class="kpis" id="testKpis">
-        <div class="kpi"><div class="kpi-label">Bot getirisi</div><div class="kpi-value" id="tRet">—</div><div class="kpi-sub" id="tRange"></div></div>
-        <div class="kpi"><div class="kpi-label">Al ve tut getirisi</div><div class="kpi-value" id="tBh">—</div><div class="kpi-sub">pariteleri eşit al, hiç satma</div></div>
+        <div class="kpi"><div class="kpi-label">Bot getirisi</div><div class="kpi-value" id="tRet">—</div><div class="kpi-sub" id="tUsd"></div><div class="kpi-sub" id="tRange"></div></div>
+        <div class="kpi"><div class="kpi-label">Al ve tut getirisi</div><div class="kpi-value" id="tBh">—</div><div class="kpi-sub" id="tUsdt">pariteleri eşit al, hiç satma</div></div>
         <div class="kpi"><div class="kpi-label">En büyük düşüş</div><div class="kpi-value" id="tDd">—</div><div class="kpi-sub" id="tBhDd"></div></div>
         <div class="kpi"><div class="kpi-label">İşlem / kazanma</div><div class="kpi-value" id="tTrades">—</div><div class="kpi-sub" id="tWin"></div></div>
       </div>
       <div class="grid-2">
         <div class="card">
-          <div class="card-head"><h3>Bot portföy eğrisi</h3></div>
+          <div class="card-head"><h3>Bot ve al-tut</h3><span class="muted small"><i class="dot dot-bot"></i>Bot <i class="dot dot-bh"></i>Al ve tut</span></div>
+          <div class="neg small hidden" id="testKill"></div>
           <canvas id="testChart" height="220"></canvas>
           <div class="empty hidden" id="testEmpty">Test yapınca grafik burada görünür.</div>
         </div>
@@ -157,6 +165,40 @@
           <div class="card-head"><h3>Yıllara göre bot</h3></div>
           <div id="yearly" class="params"></div>
         </div>
+      </div>
+      <div class="card">
+        <div class="card-head"><h3>Stratejiler yan yana</h3><span class="muted">aynı dönem, aynı coinler</span></div>
+        <table class="table" id="cmpTable">
+          <thead><tr><th>Strateji</th><th>Getiri</th><th>En büyük düşüş</th><th>İşlem</th><th>Kazanma</th><th></th></tr></thead>
+          <tbody></tbody>
+        </table>
+        <div class="empty hidden" id="cmpEmpty">Testi çalıştırınca dört strateji burada kıyaslanır.</div>
+      </div>
+    </section>
+
+    <!-- ÖĞRENME -->
+    <section class="view hidden" id="view-learning">
+      <div class="card learn-hero">
+        <div>
+          <h3>Öğrenme modu</h3>
+          <div class="muted">Açıkken uygulama arkada sürekli sahte parayla işlem yapar, ayarını rakip ayarlarla yarıştırır ve hatalarını analiz eder. Pencereyi kapatırsan simge durumunda çalışmaya devam eder. Gerçek para kullanmaz.</div>
+          <div class="small" id="learnMsg"></div>
+        </div>
+        <button class="switch" id="learnSwitch" role="switch" aria-checked="false" aria-label="Öğrenme modu"><i></i></button>
+      </div>
+      <div class="kpis">
+        <div class="kpi"><div class="kpi-label">Deneme</div><div class="kpi-value" id="lRounds">0</div><div class="kpi-sub" id="lTrades"></div></div>
+        <div class="kpi"><div class="kpi-label">Başarı oranı</div><div class="kpi-value" id="lWin">—</div><div class="kpi-sub">kârla kapanan sahte işlem</div></div>
+        <div class="kpi"><div class="kpi-label">Kazanç / kayıp</div><div class="kpi-value" id="lAvg">—</div><div class="kpi-sub">işlem başına ortalama</div></div>
+        <div class="kpi"><div class="kpi-label">Umut veren ayar</div><div class="kpi-value" id="lCand">0</div><div class="kpi-sub">optimizasyonda ayrıca sınanır</div></div>
+      </div>
+      <div class="card"><div class="card-head"><h3>Ne öğrendi?</h3><button class="btn btn-ghost btn-sm" id="openReports">Rapor klasörünü aç</button></div>
+        <ul id="learnNotes" class="notes"></ul></div>
+      <div class="grid-2">
+        <div class="card"><div class="card-head"><h3>Coin bazında</h3></div>
+          <table class="table" id="lCoin"><thead><tr><th>Coin</th><th>İşlem</th><th>Başarı</th><th>Ortalama</th></tr></thead><tbody></tbody></table></div>
+        <div class="card"><div class="card-head"><h3>Yıl bazında</h3></div>
+          <table class="table" id="lYear"><thead><tr><th>Yıl</th><th>İşlem</th><th>Başarı</th><th>Ortalama</th></tr></thead><tbody></tbody></table></div>
       </div>
     </section>
 
@@ -207,9 +249,14 @@
     <!-- AYARLAR -->
     <section class="view hidden" id="view-settings">
       <form id="settingsForm" class="settings">
+        <div class="card wizard-card">
+          <div><h3>✨ En iyi ayarlar</h3>
+            <div class="muted">Hedefini söyle, uygulama adayları 5 yıllık veride deneyip sana uygun olanı ayarlasın.</div></div>
+          <button type="button" class="btn btn-gold" id="wizOpen">En iyi ayarları bul</button>
+        </div>
         <div class="card">
           <div class="card-head"><h3>Ne ile çalışsın?</h3></div>
-          <div class="muted small">MoneyPrint 1.2 yalnızca Binance TR kriptoda çalışır. Binance TR'de sadece TL pariteleri var (ör. BTC_TRY).</div>
+          <div class="muted small">MoneyPrint yalnızca Binance TR kriptoda çalışır. Binance TR'de sadece TL pariteleri var (ör. BTC_TRY).</div>
           <div class="row">
             <label>Strateji (otomatik açıkken uygulama seçer)
               <select name="strategy.strategy_name"><option value="regime">Rejim takibi (uzun vade, önerilen)</option><option value="trend">Trend takibi</option><option value="meanrev">Dipten dönüş</option><option value="breakout">Kırılım</option></select>
@@ -232,12 +279,23 @@
         </div>
 
         <div class="card">
+          <div class="row">
+            <label class="check"><input type="checkbox" name="risk.cash_usdt"> Boştaki TL'yi USDT'de tut (TL'nin değer kaybına karşı)</label>
+            <label class="check"><input type="checkbox" name="autostart"> Windows açılınca uygulamayı aç</label>
+            <label class="check"><input type="checkbox" name="autorun"> Uygulama açılınca botu başlat</label>
+          </div>
+        </div>
+
+        <details class="advanced">
+        <summary>Gelişmiş ayarlar <span class="muted small">(değiştirmen gerekmez)</span></summary>
+        <div class="card">
           <div class="card-head"><h3>Risk ve kazancı yeniden yatırma</h3></div>
           <div class="row-4">
             <label>Kârın yeniden yatırılan kısmı (%) <input name="risk.reinvest_ratio" type="number" data-pct min="0" max="100" step="5"></label>
             <label>İşlem başı risk (%) <input name="risk.risk_per_trade" type="number" data-pct min="0.1" max="5" step="0.1"></label>
             <label>Tek pozisyon üst sınırı (%) <input name="risk.max_position_pct" type="number" data-pct min="1" max="100" step="1"></label>
             <label>Günlük zarar limiti (%) <input name="risk.daily_loss_limit" type="number" data-pct min="0.5" max="20" step="0.5"></label>
+            <label>Piyasaya girecek pay, rejim (%) <input name="risk.exposure" type="number" data-pct min="10" max="100" step="5"></label>
             <label>En fazla açık pozisyon <input name="risk.max_open_positions" type="number" min="1" max="20" step="1"></label>
             <label>Komisyon (%) <input name="risk.fee_rate" type="number" data-pct min="0" max="1" step="0.01"></label>
           </div>
@@ -248,7 +306,10 @@
           <div class="row-4">
             <label>Hızlı EMA <input name="strategy.ema_fast" type="number" min="2" max="100"></label>
             <label>Yavaş EMA <input name="strategy.ema_slow" type="number" min="3" max="200"></label>
-            <label class="check"><input type="checkbox" name="strategy.regime_ensemble"> Rejim: 4 EMA oylaması (50/100/150/200)</label>
+            <label class="check"><input type="checkbox" name="strategy.regime_ensemble"> Rejim: EMA oylaması</label>
+            <label>Oylama EMA'ları <input name="strategy.regime_lengths" placeholder="20,30,50,100"></label>
+            <label>Almak için oy <input name="strategy.regime_buy_votes" type="number" min="1" max="10"></label>
+            <label>Satmak için oy (en fazla) <input name="strategy.regime_sell_votes" type="number" min="0" max="9"></label>
             <label>Rejim bandı (%) <input name="strategy.regime_band" type="number" data-pct min="0" max="20" step="0.5"></label>
             <label>Trend EMA <input name="strategy.ema_trend" type="number" min="10" max="400"></label>
             <label>RSI üst sınır <input name="strategy.rsi_max_entry" type="number" min="50" max="95"></label>
@@ -297,6 +358,8 @@
           <div class="muted small">X (Twitter) okumak ücretli API gerektirdiği için bu sürümde yok.</div>
         </div>
 
+        </details>
+
         <div class="grid-2">
           <div class="card">
             <div class="card-head"><h3>Binance TR API</h3></div>
@@ -307,6 +370,7 @@
           <div class="card">
             <div class="card-head"><h3>Telegram bildirimleri</h3><button type="button" class="btn btn-ghost btn-sm" id="tgTest">Test mesajı</button></div>
             <label class="check"><input type="checkbox" name="notify.telegram"> Telegram'a bildirim gönder</label>
+            <label class="check"><input type="checkbox" name="notify.daily_summary"> Her gün özet gönder</label>
             <label>Bot token <input data-secret="telegram_token" type="password" autocomplete="off"></label>
             <label>Chat ID <input data-secret="telegram_chat_id" autocomplete="off"></label>
           </div>
@@ -335,6 +399,30 @@
       </div>
     </section>
   </main>
+</div>
+
+<div class="modal hidden" id="wizModal" role="dialog" aria-modal="true" aria-labelledby="wizTitle">
+  <div class="modal-box settings">
+    <div class="card-head"><h3 id="wizTitle">✨ En iyi ayarlar</h3><button type="button" class="btn btn-ghost btn-sm" id="wizClose">Kapat</button></div>
+    <div id="wizForm">
+      <div class="q">Amacın ne?</div>
+      <div class="seg" id="wizGoal">
+        <button type="button" data-v="koruma">Paramı koru</button><button type="button" data-v="dengeli" class="on">Dengeli büyü</button><button type="button" data-v="buyume">En çok büyüt</button>
+      </div>
+      <div class="q">Geçici olarak en fazla ne kadar düşüşe dayanabilirsin?</div>
+      <div class="seg" id="wizDd">
+        <button type="button" data-v="0.25">%25</button><button type="button" data-v="0.35" class="on">%35</button><button type="button" data-v="0.5">%50</button>
+      </div>
+      <div class="q">Kazancın ne olsun?</div>
+      <div class="seg" id="wizRe">
+        <button type="button" data-v="1" class="on">Hepsi yeniden yatsın</button><button type="button" data-v="0.5">Yarısı kenara</button><button type="button" data-v="0">Hepsi kenara</button>
+      </div>
+      <label>Bütçe (TL) <input id="wizBudget" type="number" min="100" step="100"></label>
+      <button type="button" class="btn btn-gold" id="wizRun">Bul ve uygula</button>
+      <div class="muted small">Paper / canlı seçimin ve anahtarların değişmez.</div>
+    </div>
+    <div id="wizResult" class="hidden"></div>
+  </div>
 </div>
 <script src="app.js"></script>
 </body>

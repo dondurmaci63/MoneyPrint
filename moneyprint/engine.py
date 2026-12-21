@@ -92,6 +92,7 @@ class Engine:
         trade = Trade(symbol, pos.qty, pos.entry_price, fill.price, pos.opened_at, ts, pnl, reason)
         self.trades.append(trade)
         self.on_event("trade", {"symbol": symbol, "side": "sell", "price": fill.price, "qty": pos.qty,
+                                "signal_price": price,
                                 "pnl": pnl, "reason": reason, "ts": ts})
         sign = "🟢" if pnl >= 0 else "🔴"
         self.notify(f"{sign} SAT {symbol} @ {fill.price:,.2f} | {reason} | K/Z: {pnl:+,.2f}")
@@ -169,6 +170,7 @@ class Engine:
             self.positions[symbol] = Position(symbol, fill.qty, fill.price, signal.stop_price,
                                               signal.take_profit, last.close_time, fill.quote)
             self.on_event("trade", {"symbol": symbol, "side": "buy", "price": fill.price, "qty": fill.qty,
+                                    "signal_price": signal.price,
                                     "pnl": 0.0, "reason": signal.reason, "ts": last.close_time})
             self.notify(
                 f"🔵 AL {symbol} @ {fill.price:,.2f} | adet {fill.qty:.6f} | stop {signal.stop_price:,.2f}"

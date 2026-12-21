@@ -2,10 +2,13 @@
 
 from __future__ import annotations
 
+import logging
 import time
 from dataclasses import dataclass
 
 from .exchange import BinanceTRClient, BinanceTRError
+
+log = logging.getLogger("moneyprint")
 
 
 @dataclass(frozen=True)
@@ -70,6 +73,10 @@ class LiveBroker:
     def buy(self, symbol: str, qty: float, price: float) -> Fill | None:
         quote = qty * price
         if qty <= 0 or quote > self.cash:
+            return None
+        least = self.client.min_notional(symbol)
+        if quote < least:
+            log.warning("%s alışı atlandı: %.2f TL, borsanın en düşük emir tutarı %.2f TL", symbol, quote, least)
             return None
         res = self.client.market_buy(symbol, quote)
         fill = self._fill_from_order(str(res.get("orderId")), qty, price, quote)

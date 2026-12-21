@@ -139,6 +139,13 @@ class BinanceTRClient:
                 return str(f["stepSize"])
         return None
 
+    def min_notional(self, symbol: str) -> float:
+        """Borsanın kabul ettiği en düşük emir tutarı (bilinmiyorsa 0)."""
+        for f in self.symbols().get(symbol, {}).get("filters", []):
+            if f.get("filterType") in ("MIN_NOTIONAL", "NOTIONAL") and f.get("minNotional"):
+                return float(f["minNotional"])
+        return 0.0
+
     def round_qty(self, symbol: str, qty: float) -> str:
         step = self.step_size(symbol) or "0.000001"
         d_step = Decimal(step).normalize()

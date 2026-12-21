@@ -36,7 +36,7 @@ function toast(msg, err = false) {
 }
 
 // ---------- gezinme ----------
-const TITLES = { dashboard: "Panel", trades: "İşlemler", history: "Geçmiş test", news: "Haberler", brain: "Akıllı ayar", settings: "Ayarlar", logs: "Kayıtlar" };
+const TITLES = { dashboard: "Panel", trades: "İşlemler", history: "Geçmiş test", learning: "Öğrenme", news: "Haberler", brain: "Akıllı ayar", settings: "Ayarlar", logs: "Kayıtlar" };
 function show(v) {
   view = v;
   $$(".nav-item").forEach((b) => b.classList.toggle("active", b.dataset.view === v));
@@ -58,7 +58,8 @@ function drawLine(canvas, series, opts = {}) {
   if (!series || series.length < 2) return false;
   const pad = opts.pad ?? { l: 8, r: 8, t: opts.axis ? 18 : 10, b: opts.axis ? 8 : 6 };
   const vals = series.map((p) => p[1]);
-  let min = Math.min(...vals), max = Math.max(...vals);
+  const other = opts.compare && opts.compare.length > 1 ? opts.compare.map((p) => p[1]) : [];
+  let min = Math.min(...vals, ...other), max = Math.max(...vals, ...other);
   if (min === max) { min -= 1; max += 1; }
   const x = (i) => pad.l + (i / (series.length - 1)) * (w - pad.l - pad.r);
   const y = (v) => pad.t + (1 - (v - min) / (max - min)) * (h - pad.t - pad.b);
@@ -81,6 +82,13 @@ function drawLine(canvas, series, opts = {}) {
   g.strokeStyle = color; g.lineWidth = opts.width || 2; g.lineJoin = "round"; g.stroke();
   g.lineTo(x(series.length - 1), h - pad.b); g.lineTo(x(0), h - pad.b); g.closePath();
   g.fillStyle = grad; g.fill();
+  if (other.length) {
+    // iki seri farklı sayıda nokta içerebilir: zamana göre yerleştir
+    const t0 = series[0][0], t1 = series[series.length - 1][0];
+    g.beginPath();
+    opts.compare.forEach((p, i) => { const px = pad.l + ((p[0] - t0) / (t1 - t0)) * (w - pad.l - pad.r); i ? g.lineTo(px, y(p[1])) : g.moveTo(px, y(p[1])); });
+    g.strokeStyle = "#60a5fa"; g.lineWidth = 1.5; g.stroke();
+  }
   return true;
 }
 
@@ -104,6 +112,9 @@ function renderHeader() {
   mb.textContent = live ? "CANLI" : "PAPER";
   mb.classList.toggle("live", live);
   $("#marketBadge").textContent = "Binance TR";
+  const w = state.warnings || [];
+  $("#warnBox").classList.toggle("hidden", !w.length);
+  $("#warnBox").innerHTML = w.map((x) => `<div>⚠ ${esc(x)}</div>`).join("") + (w.length ? `<div>Ayarlar'daki "En iyi ayarları bul" tuşu bunları düzeltir.</div>` : "");
 }
 
 function renderDashboard() {
@@ -234,15 +245,45 @@ function renderHistory() {
   if (!r) { $("#testEmpty").classList.remove("hidden"); $("#testChart").classList.add("hidden"); $("#yearly").innerHTML = ""; return; }
   $("#tRet").textContent = pct(r.getiri); $("#tRet").className = "kpi-value " + cls(r.getiri);
   $("#tRange").textContent = `${r.baslangic} → ${r.bitis} · ${STRAT[r.strateji] || r.strateji}`;
+  $("#tUsd").textContent = r.dolar_getiri == null ? "" : `dolar bazında ${pct(r.dolar_getiri)}`;
+  $("#tUsdt").textContent = r.usdt_tut == null ? "pariteleri eşit al, hiç satma" : `sadece USDT tutsaydın ${pct(r.usdt_tut)}`;
   $("#tBh").textContent = pct(r.al_tut); $("#tBh").className = "kpi-value " + cls(r.al_tut);
   $("#tDd").textContent = `%${nf(r.max_dusus, 1)}`;
   $("#tBhDd").textContent = `al ve tutta %${nf(r.al_tut_dusus, 1)}`;
   $("#tTrades").textContent = r.islem;
   $("#tWin").textContent = `kazanma %${nf(r.kazanma, 0)}`;
   $("#testChart").classList.remove("hidden");
-  const drawn = drawLine($("#testChart"), r.egri || [], { axis: true });
+  const drawn = drawLine($("#testChart"), r.egri || [], { axis: true, compare: r.al_tut_egri });
   $("#testEmpty").classList.toggle("hidden", drawn);
+  $("#testKill").classList.toggle("hidden", !r.kilit);
+  $("#testKill").textContent = r.kilit ? `🛑 Acil kilit ${r.kilit} tarihinde devreye girdi. Bot o günden sonra yeni işlem açmadı.` : "";
+  const cmp = r.karsilastirma || [];
+  const top = Math.max(...cmp.map((c) => c.getiri));
+  $("#cmpTable tbody").innerHTML = cmp.map((c) => `<tr><td><b>${STRAT[c.strateji] || esc(c.strateji)}</b></td><td class="${cls(c.getiri)}">${pct(c.getiri)}</td><td>%${nf(c.max_dusus, 1)}</td><td>${c.islem}</td><td>%${nf(c.kazanma, 0)}</td><td>${c.getiri === top ? '<span class="tag buy">en iyi</span>' : ""}${c.kilit ? ` <span class="small neg">kilit: ${esc(c.kilit)}</span>` : ""}</td></tr>`).join("");
+  $("#cmpTable").classList.toggle("hidden", !cmp.length);
+  $("#cmpEmpty").classList.toggle("hidden", !!cmp.length);
   $("#yearly").innerHTML = Object.entries(r.yillik || {}).map(([y, v]) => `<div class="param"><b class="${cls(v)}">${pct(v)}</b><span>${esc(y)}</span></div>`).join("");
+}
+
+function groupRows(d) {
+  return Object.entries(d || {}).map(([k, v]) => `<tr><td><b>${esc(k)}</b></td><td>${v.islem}</td><td>%${nf(v.basari, 0)}</td><td class="${cls(v.ortalama)}">${pct(v.ortalama)}</td></tr>`).join("");
+}
+
+function renderLearning() {
+  const l = state.learning || {};
+  const a = l.analysis;
+  const sw = $("#learnSwitch");
+  sw.classList.toggle("on", !!l.on);
+  sw.setAttribute("aria-checked", String(!!l.on));
+  $("#learnMsg").textContent = l.on ? `Çalışıyor: ${l.message}` : "Kapalı";
+  $("#lRounds").textContent = l.rounds || 0;
+  $("#lTrades").textContent = a ? `${a.islem} sahte işlem` : "";
+  $("#lWin").textContent = a && a.islem ? `%${nf(a.basari, 0)}` : "—";
+  $("#lAvg").textContent = a && a.islem ? `${pct(a.ort_kazanc)} / ${pct(a.ort_kayip)}` : "—";
+  $("#lCand").textContent = a ? a.umutlu_aday : 0;
+  $("#learnNotes").innerHTML = (a ? a.notlar : ["Öğrenme modunu açınca ilk analiz bir dakika içinde burada görünür."]).map((n) => `<li>${esc(n)}</li>`).join("");
+  $("#lCoin tbody").innerHTML = groupRows(a && a.coin);
+  $("#lYear tbody").innerHTML = groupRows(a && a.yil);
 }
 
 function renderNews() {
@@ -253,8 +294,8 @@ function renderNews() {
   $("#newsErrors").innerHTML = (state.news_errors || []).map((e) => `<div>⚠ ${esc(e)}</div>`).join("");
 }
 
-const PARAM_LABELS = { strategy_name: "Strateji", ema_fast: "Hızlı EMA", ema_slow: "Yavaş EMA", ema_trend: "Trend EMA", rsi_max_entry: "RSI üst sınır", bb_period: "Bollinger periyodu", bb_k: "Bollinger genişliği", rsi_low: "Dip RSI sınırı", donchian: "Kırılım mum sayısı", stop_atr: "Stop (ATR x)", regime_ensemble: "4 EMA oylaması", regime_band: "Rejim bandı", take_profit_atr: "Kâr al (ATR x)", trailing_atr: "İz süren stop (ATR x)" };
-const PARAM_FOR = { regime: ["regime_ensemble", "regime_band"], trend: ["ema_fast", "ema_slow", "rsi_max_entry"], meanrev: ["bb_period", "bb_k", "rsi_low"], breakout: ["donchian", "rsi_max_entry"] };
+const PARAM_LABELS = { strategy_name: "Strateji", ema_fast: "Hızlı EMA", ema_slow: "Yavaş EMA", ema_trend: "Trend EMA", rsi_max_entry: "RSI üst sınır", bb_period: "Bollinger periyodu", bb_k: "Bollinger genişliği", rsi_low: "Dip RSI sınırı", donchian: "Kırılım mum sayısı", stop_atr: "Stop (ATR x)", regime_ensemble: "EMA oylaması", regime_lengths: "Oylama EMA'ları", regime_buy_votes: "Almak için oy", regime_sell_votes: "Satmak için en fazla oy", regime_band: "Rejim bandı", take_profit_atr: "Kâr al (ATR x)", trailing_atr: "İz süren stop (ATR x)" };
+const PARAM_FOR = { regime: ["regime_ensemble", "regime_lengths", "regime_buy_votes", "regime_sell_votes"], trend: ["ema_fast", "ema_slow", "rsi_max_entry"], meanrev: ["bb_period", "bb_k", "rsi_low"], breakout: ["donchian", "rsi_max_entry"] };
 function renderBrain() {
   const box = [];
   for (const m of Object.values(state.markets || {})) {
@@ -265,6 +306,7 @@ function renderBrain() {
       const v = m.params[k];
       const shown = k === "strategy_name" ? esc(STRAT[v] || v)
         : k === "regime_ensemble" ? (v ? "açık" : "kapalı")
+        : k === "regime_lengths" ? esc(v)
         : k === "regime_band" ? `%${nf(v * 100, 1)}`
         : k === "trailing_atr" && !v ? "kapalı"
         : k === "take_profit_atr" && v >= 50 ? "hedef yok" : nf(v, Number.isInteger(v) ? 0 : 1);
@@ -291,7 +333,7 @@ function renderLogs() {
 function render() {
   if (!state) return;
   renderHeader();
-  ({ dashboard: renderDashboard, trades: renderTrades, history: renderHistory, news: renderNews, brain: renderBrain, logs: renderLogs }[view] || (() => {}))();
+  ({ dashboard: renderDashboard, trades: renderTrades, history: renderHistory, learning: renderLearning, news: renderNews, brain: renderBrain, logs: renderLogs }[view] || (() => {}))();
 }
 
 async function poll() {
@@ -346,6 +388,38 @@ function readForm() {
   return { s, secrets };
 }
 
+// ---------- en iyi ayarlar ----------
+function bindWizard() {
+  const segs = ["#wizGoal", "#wizDd", "#wizRe"];
+  segs.forEach((id) => $$("button", $(id)).forEach((b) => b.addEventListener("click", () => $$("button", $(id)).forEach((x) => x.classList.toggle("on", x === b)))));
+  const val = (id) => $("button.on", $(id)).dataset.v;
+  const close = () => $("#wizModal").classList.add("hidden");
+  $("#wizOpen").addEventListener("click", () => {
+    if (!settings) return;
+    $("#wizBudget").value = settings.settings.crypto.budget;
+    $("#wizForm").classList.remove("hidden");
+    $("#wizResult").classList.add("hidden");
+    $("#wizModal").classList.remove("hidden");
+  });
+  $("#wizClose").addEventListener("click", close);
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape") close(); });
+  $("#wizRun").addEventListener("click", async (e) => {
+    const b = e.currentTarget;
+    b.disabled = true; b.textContent = "Adaylar deneniyor…";
+    try {
+      const r = await call("best_settings", { goal: val("#wizGoal"), max_drawdown: Number(val("#wizDd")), reinvest: Number(val("#wizRe")), budget: Number($("#wizBudget").value) }, true);
+      const same = (x) => x.pariteler === r.chosen.pariteler && x.yatirim_orani === r.chosen.yatirim_orani;
+      const rows = r.results.map((x) => `<tr class="${same(x) ? "chosen" : ""}"><td>${esc(x.pariteler)}</td><td>%${nf(x.yatirim_orani * 100, 0)}</td><td class="${cls(x.yillik)}">${pct(x.yillik)}</td><td>%${nf(x.max_dusus, 1)}</td><td>${same(x) ? "✓ seçildi" : ""}</td></tr>`).join("");
+      $("#wizResult").innerHTML = `<p><b>Ayarlandı ✓ ${esc(r.chosen.pariteler)}, paranın %${nf(r.chosen.yatirim_orani * 100, 0)} kadarı piyasaya girer.</b></p><p class="muted">${esc(r.note)} Geçmiş sonuç gelecek garantisi değildir.</p>` +
+        (rows ? `<table class="table"><thead><tr><th>Coinler</th><th>Pay</th><th>Yıllık getiri</th><th>En büyük düşüş</th><th></th></tr></thead><tbody>${rows}</tbody></table>` : "");
+      $("#wizForm").classList.add("hidden");
+      $("#wizResult").classList.remove("hidden");
+      await loadSettings(); poll();
+    } catch (err) { toast(err.message, true); }
+    finally { b.disabled = false; b.textContent = "Bul ve uygula"; }
+  });
+}
+
 // ---------- güncelleme ----------
 async function checkUpdate(manual = false) {
   try {
@@ -385,7 +459,7 @@ function bind() {
     finally { b.disabled = false; }
   });
   $("#dataBtn").addEventListener("click", async () => { try { await call("sync_dataset"); toast("Veri seti indiriliyor, ilk sefer birkaç dakika sürebilir."); poll(); } catch (e) { toast(e.message, true); } });
-  $("#testBtn").addEventListener("click", async () => { try { await call("run_history_test"); toast("Geçmiş test başladı."); poll(); } catch (e) { toast(e.message, true); } });
+  $("#testBtn").addEventListener("click", async () => { try { await call("run_history_test", $("#testYear").value || null); toast("Geçmiş test başladı."); poll(); } catch (e) { toast(e.message, true); } });
   $("[name=mode]").addEventListener("change", (e) => $("#liveWarn").classList.toggle("hidden", e.target.value !== "live"));
   $("#settingsForm").addEventListener("submit", async (e) => {
     e.preventDefault();
@@ -408,6 +482,18 @@ function bind() {
     try { const r = await call("choose_folder"); if (r.changed) { toast("Veri klasörü değişti ✓"); loadSettings(); poll(); } }
     catch (e) { toast(e.message, true); }
   });
+  const yr = new Date().getFullYear();
+  for (let y = yr; y > yr - 4; y--) $("#testYear").insertAdjacentHTML("beforeend", `<option value="${y}">${y} ve sonrası</option>`);
+  $("#learnSwitch").addEventListener("click", async (e) => {
+    const b = e.currentTarget, on = !(state && state.learning && state.learning.on);
+    b.disabled = true;
+    try { await call("set_learning", on); toast(on ? "Öğrenme modu açık, arkada çalışıyor." : "Öğrenme modu kapandı."); await poll(); }
+    catch (err) { toast(err.message, true); }
+    finally { b.disabled = false; }
+  });
+  $("#openReports").addEventListener("click", () => call("open_folder", "reports").catch((e) => toast(e.message, true)));
+  $("#quitBtn").addEventListener("click", () => call("quit").catch((e) => toast(e.message, true)));
+  bindWizard();
   $("#checkUpdate").addEventListener("click", () => checkUpdate(true));
   $("#refreshBtn").addEventListener("click", async (e) => {
     e.target.disabled = true;
