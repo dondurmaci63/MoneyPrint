@@ -57,7 +57,12 @@ class Settings:
     rsi_low: float = 35.0
     donchian: int = 20
     regime_band: float = 0.02
-    regime_ensemble: bool = True  # 4 farklı trend uzunluğunun oylaması (tek parametreye bağımlılığı azaltır)  # rejim stratejisinde gürültüyü azaltan bant (%2)
+    regime_ensemble: bool = True  # farklı trend uzunluklarının oylaması (tek parametreye bağımlılığı azaltır)
+    regime_lengths: str = "50,100,150,200"  # oylamadaki EMA uzunlukları
+    regime_buy_votes: int = 3  # en az bu kadar EMA fiyatın altındaysa al
+    regime_sell_votes: int = 1  # en fazla bu kadar EMA fiyatın altında kalırsa sat
+    cash_usdt: bool = False  # boştaki TL'yi USDT_TRY ile USDT'de tut
+    vol_target: float = 0.0  # >0: pozisyonu oynaklığa göre ayarla (hedef günlük ATR oranı, ör. 0.04)
     # Pozisyon boyutu: "risk" = stop mesafesine göre, "allocation" = sermayenin sabit payı
     sizing: str = "risk"
     ema_fast: int = 12

@@ -38,20 +38,29 @@ class RiskManager:
         return max(equity - self.trading_capital(equity), 0.0)
 
     # --- Pozisyon boyutu ---------------------------------------------------
-    def position_size(self, equity: float, cash: float, price: float, stop_price: float) -> float:
+    def _spendable(self, cash: float) -> float:
+        """Komisyon ve piyasa emrindeki kayma için %0.5 pay bırakır; yoksa son alım nakit
+        yetmediği için reddedilir (5 yıllık testte tüm parayla girildiğinde alımların bir kısmı kaçıyordu)."""
+        return max(cash, 0.0) * 0.995 / (1 + self.s.fee_rate)
+
+    def position_size(self, equity: float, cash: float, price: float, stop_price: float,
+                      atr: float = 0.0) -> float:
         """Alınacak miktar (coin adedi). 0 dönerse işlem yapılmaz."""
         if price <= 0 or stop_price <= 0 or stop_price >= price:
             return 0.0
         capital = self.trading_capital(equity)
         if self.s.sizing == "allocation" or self.s.strategy_name == "regime":
             value = capital * self.s.max_position_pct * max(self.s.risk_multiplier, 0.0)
-            value = min(value, cash / (1 + self.s.fee_rate))
+            if self.s.vol_target > 0 and atr > 0:
+                # sakin coine biraz daha, çok oynak coine daha az para (0.5x - 1.5x)
+                value *= min(max(self.s.vol_target / (atr / price), 0.5), 1.5)
+            value = min(value, self._spendable(cash))
             if self.s.max_order_value > 0:
                 value = min(value, self.s.max_order_value)
             return max(value / price, 0.0)
         risk_amount = capital * self.s.risk_per_trade * max(self.s.risk_multiplier, 0.0)
         qty = risk_amount / (price - stop_price)
-        max_value = min(capital * self.s.max_position_pct, cash / (1 + self.s.fee_rate))
+        max_value = min(capital * self.s.max_position_pct, self._spendable(cash))
         if self.s.max_order_value > 0:
             max_value = min(max_value, self.s.max_order_value)
         if qty * price > max_value:

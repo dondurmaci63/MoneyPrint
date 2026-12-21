@@ -147,8 +147,12 @@ class Api:
         return self._service.sync_dataset_async()
 
     @_safe
-    def run_history_test(self):
-        return self._service.run_history_test_async()
+    def run_history_test(self, start_year=None):
+        return self._service.run_history_test_async(int(start_year) if start_year else None)
+
+    @_safe
+    def best_settings(self, answers, apply=False):
+        return self._service.best_settings(answers or {}, bool(apply))
 
     @_safe
     def check_update(self):

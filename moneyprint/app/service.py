@@ -19,8 +19,8 @@ from . import market_data
 from . import news as newsmod
 from . import optimizer
 from . import secure
-from .settings import DEFAULTS, SECRET_DEFAULTS, STRATEGY_KEYS, deep_merge, engine_settings, strategy_params, validate
-from . import dataset, history_test
+from .settings import DEFAULTS as APP_DEFAULTS, warnings as settings_warnings, DEFAULTS, SECRET_DEFAULTS, STRATEGY_KEYS, deep_merge, engine_settings, strategy_params, validate
+from . import autostart, dataset, history_test, wizard
 from .storage import DataStore
 
 log = logging.getLogger("moneyprint")
@@ -200,6 +200,7 @@ class Service:
         self.test_status = {"running": False, "message": ""}
         self.last_test = self.store.read_json("reports/gecmis_test.json", None)
         self._telegram = TelegramNotifier()
+        self._last_summary_day = self.store.read_json("gunluk_ozet.json", {}).get("day", "")
         self._attach_log_handler()
 
     # --- log ---------------------------------------------------------------------
@@ -238,8 +239,11 @@ class Service:
             if new["mode"] == "live" and not (self.secrets.get("binance_tr_api_key") or (secrets or {}).get(
                     "binance_tr_api_key")):
                 raise ValueError("Canlı mod için önce Binance TR API anahtarını girmelisin.")
+            old_autostart = self.app.get("autostart")
             self.app = new
             self.store.write_json("settings.json", self.app)
+            if bool(new.get("autostart")) != bool(old_autostart):
+                autostart.apply(bool(new.get("autostart")))
             if secrets:
                 for k, v in secrets.items():
                     if k in SECRET_DEFAULTS and v is not None and not str(v).startswith("••••"):
@@ -315,6 +319,7 @@ class Service:
                     if now - last_market.get(m, 0) >= every:
                         last_market[m] = now
                         r.tick()
+                self._maybe_daily_summary()
                 if (self.app["auto_optimize"] and not self.opt_status["running"]
                         and now - self.last_opt >= self.app["optimize_every_hours"] * 3600):
                     self.run_optimize_async()
@@ -354,7 +359,7 @@ class Service:
 
     def _sync_dataset(self) -> None:
         try:
-            syms = self.app["crypto"]["symbols"]
+            syms = list(dict.fromkeys(list(self.app["crypto"]["symbols"]) + list(APP_DEFAULTS["crypto"]["symbols"])))
 
             def prog(i, n, label):
                 self.dataset_status.update(progress=int(i / n * 100), message=f"indiriliyor: {label}")
@@ -376,18 +381,20 @@ class Service:
         finally:
             self.dataset_status.update(running=False, progress=100)
 
-    def run_history_test_async(self) -> bool:
+    def run_history_test_async(self, start_year: int | None = None) -> bool:
         if self.test_status["running"]:
             return False
         self.test_status = {"running": True, "message": "çalışıyor"}
-        threading.Thread(target=self._history_test, name="moneyprint-test", daemon=True).start()
+        threading.Thread(target=self._history_test, args=(start_year,), name="moneyprint-test", daemon=True).start()
         return True
 
-    def _history_test(self) -> None:
+    def _history_test(self, start_year: int | None = None) -> None:
         try:
             s = engine_settings(self.app, self.secrets, "crypto")
             data = {sym: self.store.load_candles("crypto", sym, s.interval, 100_000) for sym in s.symbols}
-            res = history_test.run(s, data)
+            res = history_test.run(s, data, start_year=start_year or None)
+            res["karsilastirma"] = history_test.compare(s, data, start_year=start_year or None)
+            res["uyarilar"] = settings_warnings(self.app)
             self.last_test = res
             self.store.write_json("reports/gecmis_test.json", res)
             self.test_status = {"running": False,
@@ -395,6 +402,44 @@ class Service:
             log.info("Geçmiş test bitti: bot %.1f%%, al-tut %.1f%%", res["getiri"], res["al_tut"])
         except Exception as exc:  # noqa: BLE001
             self.test_status = {"running": False, "message": f"hata: {exc}"}
+
+    # --- en iyi ayarlar sihirbazı -----------------------------------------------------
+    def best_settings(self, answers: dict, apply: bool = False) -> dict:
+        """Hedefe göre adayları 5 yıllık günlük veride dener; apply=True ise seçileni kaydeder."""
+        syms = {s for pairs in wizard.PAIR_SETS.values() for s in pairs}
+        data = {sym: self.store.load_candles("crypto", sym, "1d", 100_000) for sym in syms}
+        res = wizard.recommend(self.app, answers or {}, data)
+        if apply:
+            new = res["settings"]
+            new["mode"] = self.app["mode"]  # sihirbaz canlı/paper modunu asla değiştirmez
+            self.save_settings(new)
+            log.info("En iyi ayarlar uygulandı: %s", res["chosen"])
+        res.pop("settings", None)
+        return res
+
+    def daily_summary(self) -> str:
+        st = self.state()
+        ms = list(st["markets"].values())
+        eq = sum(m.get("equity", 0) for m in ms)
+        budget = sum(m.get("budget", 0) for m in ms)
+        pos = sum(len(m.get("positions", [])) for m in ms)
+        pct = (eq / budget - 1) * 100 if budget else 0.0
+        fg = st.get("fear_greed") or {}
+        msg = (f"📊 MoneyPrint günlük özet\nDeğer: {eq:,.2f} ₺ ({pct:+.2f}%)\nAçık pozisyon: {pos}\n"
+               f"Kapanan işlem: {st['stats']['closed']}")
+        if fg:
+            msg += f"\nKorku & Açgözlülük: {fg.get('value')} ({fg.get('label')})"
+        return msg
+
+    def _maybe_daily_summary(self) -> None:
+        if not self.app["notify"].get("daily_summary", True):
+            return
+        lt = time.localtime()
+        today = time.strftime("%Y-%m-%d", lt)
+        if lt.tm_hour >= 9 and self._last_summary_day != today:
+            self._last_summary_day = today
+            self.store.write_json("gunluk_ozet.json", {"day": today})
+            self.notify(self.daily_summary())
 
     # --- acil durumlar ------------------------------------------------------------------
     def panic(self) -> int:
@@ -508,6 +553,7 @@ class Service:
             "dataset": self.dataset_status,
             "history_test": self.last_test,
             "test_status": self.test_status,
+            "warnings": settings_warnings(self.app),
             "last_refresh": int(self.last_refresh),
             "secure_keys": secure.available(),
             "folder": self.store.folder,

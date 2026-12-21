@@ -14,6 +14,8 @@ Canlıda `evaluate` son mum için aynı kodu kullanır, yani backtest ve canlı 
 
 from __future__ import annotations
 
+import dataclasses
+
 from dataclasses import dataclass
 from typing import Sequence
 
@@ -32,6 +34,7 @@ class Signal:
     stop_price: float = 0.0
     take_profit: float = 0.0
     reason: str = ""
+    atr: float = 0.0  # oynaklığa göre pozisyon boyutu için
 
 
 class BaseStrategy:
@@ -130,16 +133,22 @@ class RegimeStrategy(BaseStrategy):
     büyük düşüşlerde nakitte bekler. İşlem sayısı az olduğu için komisyon yükü düşüktür.
     """
 
-    LENGTHS = (50, 100, 150, 200)
+    @property
+    def lengths(self) -> tuple[int, ...]:
+        try:
+            ls = tuple(sorted({int(x) for x in str(self.s.regime_lengths).split(",") if x.strip()}))
+        except ValueError:
+            ls = ()
+        return ls or (50, 100, 150, 200)
 
     @property
     def warmup(self) -> int:
-        return max(self.LENGTHS) + 2 if self.s.regime_ensemble else super().warmup
+        return max(self.lengths) + 2 if self.s.regime_ensemble else super().warmup
 
     def prepare(self, candles):
         d = super().prepare(candles)
         if self.s.regime_ensemble:
-            d["ens"] = [ema(d["close"], n) for n in self.LENGTHS]
+            d["ens"] = [ema(d["close"], n) for n in self.lengths]
         return d
 
     def at(self, d, i, in_position):
@@ -150,13 +159,13 @@ class RegimeStrategy(BaseStrategy):
             emas = [e[i] for e in d["ens"]]
             if None in emas or a is None:
                 return Signal("hold", price, reason="yetersiz veri")
-            votes = sum(price > e for e in emas)
+            votes, n = sum(price > e for e in emas), len(emas)
             if in_position:
-                if votes <= 1:
-                    return Signal("sell", price, reason=f"rejim bozuldu: 4 trendden {votes} tanesi yukarı")
+                if votes <= s.regime_sell_votes:
+                    return Signal("sell", price, reason=f"rejim bozuldu: {n} trendden {votes} tanesi yukarı")
                 return Signal("hold", price)
-            if votes >= 3:
-                return self._buy(price, a, f"rejim: 4 trendden {votes} tanesi yukarı")
+            if votes >= s.regime_buy_votes:
+                return dataclasses.replace(self._buy(price, a, f"rejim: {n} trendden {votes} tanesi yukarı"), atr=a)
             return Signal("hold", price)
         if None in (trend, a) or i < 1 or d["trend"][i - 1] is None:
             return Signal("hold", price, reason="yetersiz veri")

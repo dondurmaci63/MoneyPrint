@@ -14,6 +14,8 @@ from .strategy import make_strategy
 
 log = logging.getLogger("moneyprint")
 
+CASH_SYMBOL = "USDT_TRY"  # boştaki TL'nin park edildiği parite (TL'nin değer kaybına karşı)
+
 
 class Engine:
     def __init__(self, settings: Settings, broker, notify: Callable[[str], None] | None = None,
@@ -37,13 +39,48 @@ class Engine:
         self.paused_until = 0  # ms; bu zamana kadar yeni alış yok
         self.pause_reason = ""
         self.killed = False  # büyük zararda kilit; elle açılır
+        self.killed_at = 0
         self.candle_ms = 3_600_000
         self._dd_window: collections.deque = collections.deque()  # (ts, equity) düşüş freni penceresi
+        self.usdt_qty = 0.0  # boştaki nakdin USDT olarak tutulan kısmı
 
     def equity(self, cash: float | None = None) -> float:
         cash = self.broker.cash if cash is None else cash
         value = sum(p.qty * self.last_prices.get(sym, p.entry_price) for sym, p in self.positions.items())
-        return cash + value
+        return cash + value + self.usdt_value()
+
+    # --- boştaki nakit USDT'de -------------------------------------------------------
+    def usdt_value(self) -> float:
+        return self.usdt_qty * self.last_prices.get(CASH_SYMBOL, 0.0) if self.usdt_qty > 0 else 0.0
+
+    def on_cash_price(self, ts: int, price: float) -> None:
+        """USDT/TRY fiyatı geldi: ayar açıksa boştaki TL'yi USDT'ye çevir, kapalıysa geri TL'ye."""
+        if price <= 0:
+            return
+        self.last_prices[CASH_SYMBOL] = price
+        if not self.s.cash_usdt:
+            if self.usdt_qty > 0:
+                self.unpark_cash(float("inf"))
+            return
+        cash = self.broker.cash
+        # çok küçük tutarlar için komisyon ödemeye değmez; %1 TL tampon kalır
+        idle = cash - 0.01 * self.equity(cash)
+        if idle > max(50.0, 0.02 * self.equity(cash)):
+            qty = idle * 0.995 / (1 + self.s.fee_rate) / price
+            fill = self.broker.buy(CASH_SYMBOL, qty, price)
+            if fill is not None:
+                self.usdt_qty += fill.qty
+
+    def unpark_cash(self, need_tl: float) -> None:
+        """Alış için gereken TL'yi USDT satarak hazırlar (hepsi için need_tl=inf)."""
+        price = self.last_prices.get(CASH_SYMBOL, 0.0)
+        if self.usdt_qty <= 0 or price <= 0 or need_tl <= 0:
+            return
+        qty = min(self.usdt_qty, need_tl / (price * (1 - self.s.fee_rate) * 0.995))
+        if self.usdt_qty - qty < 1e-6 or (self.usdt_qty - qty) * price < 10:
+            qty = self.usdt_qty  # küçük kırıntı bırakma
+        self.broker.sell(CASH_SYMBOL, qty, price)
+        self.usdt_qty -= qty
 
     def _close(self, symbol: str, price: float, ts: int, reason: str) -> None:
         pos = self.positions.pop(symbol)
@@ -118,9 +155,14 @@ class Engine:
             if not ok:
                 log.info("%s alış sinyali atlandı: %s", symbol, why)
                 return
-            qty = self.risk.position_size(self.equity(cash), cash, signal.price, signal.stop_price)
+            usable = cash + self.usdt_value() * (1 - self.s.fee_rate) * 0.995
+            qty = self.risk.position_size(self.equity(cash), usable, signal.price, signal.stop_price,
+                                          atr=getattr(signal, "atr", 0.0))
             if qty <= 0:
                 return
+            need = qty * signal.price * (1 + self.s.fee_rate) * 1.002
+            if need > cash and self.usdt_qty > 0:
+                self.unpark_cash(need - cash)
             fill = self.broker.buy(symbol, qty, signal.price)
             if fill is None:
                 return
@@ -139,6 +181,7 @@ class Engine:
         budget = s.initial_capital
         if not self.killed and budget > 0 and s.kill_drawdown > 0 and equity <= budget * (1 - s.kill_drawdown):
             self.killed = True
+            self.killed_at = now
             self.notify(f"🛑 Acil kilit: değer bütçenin %{s.kill_drawdown * 100:.0f} altına indi. "
                         "Bot yeni işlem açmıyor, ayarlardan kilidi açman gerekiyor.")
         lookback = s.stoploss_guard_lookback * self.candle_ms

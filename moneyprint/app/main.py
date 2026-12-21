@@ -5,6 +5,7 @@ from __future__ import annotations
 import logging
 import os
 import sys
+import threading
 
 
 def resource_path(*parts: str) -> str:
@@ -38,6 +39,13 @@ def main() -> None:
         api._service.stop()
 
     window.events.closed += on_closed
+
+    def on_loaded():
+        # "Açılınca botu başlat" ayarı: arayüz hazır olunca arka planda başlat
+        if api._service.app.get("autorun") and not api._service.running:
+            threading.Thread(target=api._service.start, name="moneyprint-autorun", daemon=True).start()
+
+    window.events.loaded += on_loaded
     webview.start(debug=os.environ.get("MONEYPRINT_DEBUG") == "1")
 
 
