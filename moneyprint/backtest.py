@@ -53,7 +53,7 @@ def _hold(price: float):
 def run_backtest(settings: Settings, data: dict[str, Sequence[Candle]], start_ts: int = 0,
                  sentiment=None, *, end_ts: int | None = None, slippage: float = 0.0005, allow=None,
                  prepare=None, close_end: bool = True, delist_ms: int = 0,
-                 atr_cache: dict | None = None) -> Engine:
+                 atr_cache: dict | None = None, strategy=None, check=None) -> Engine:
     """Tüm semboller zaman sırasına göre birlikte oynatılır.
 
     start_ts verilirse bu zamandan önceki mumlar sadece göstergelerin ısınması için kullanılır,
@@ -62,10 +62,13 @@ def run_backtest(settings: Settings, data: dict[str, Sequence[Candle]], start_ts
     end_ts: bu zamandan sonraki mumlar hiç oynatılmaz. allow(sembol, ts): False ise yeni alış yok (satış serbest).
     prepare(strateji, sembol, mumlar): göstergeleri önbellekten vermek için. close_end=False açık pozisyonları
     açık bırakır (canlı lig). delist_ms>0: verisi bu kadar erken biten coin son mumunda satılır.
+    check=(ts, fonksiyon): o ana gelince bir kez sorulur, True dönerse test yarıda kesilir (umutsuz ayara vakit harcanmaz).
     """
     broker = PaperBroker(settings.initial_capital, settings.fee_rate, slippage)
     engine = Engine(settings, broker, sentiment=sentiment)
     engine.atr_cache = atr_cache
+    if strategy is not None:  # öğrenme modunun kendi kurduğu yöntemler
+        engine.strategy = strategy(settings)
     timeline = sorted({c.close_time for candles in data.values() for c in candles
                        if c.close_time >= start_ts and (end_ts is None or c.close_time <= end_ts)})
     cash_prices = {c.close_time: c.close for c in data.get(CASH_SYMBOL, [])} if settings.cash_usdt else {}
@@ -82,6 +85,10 @@ def run_backtest(settings: Settings, data: dict[str, Sequence[Candle]], start_ts
 
     warm = engine.strategy.warmup
     for ts in timeline:
+        if check and ts > check[0]:
+            if check[1](engine):
+                return engine
+            check = None
         if ts in cash_prices:
             engine.on_cash_price(ts, cash_prices[ts])
         for sym, candles in data.items():

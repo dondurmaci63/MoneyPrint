@@ -10,13 +10,14 @@ import sys
 import time
 import zipfile
 
+import numpy as np
 import pytest
 
 from moneyprint.app.lab_process import LabProcess
 from moneyprint.app.main import listen_for_second, show_running_app
 from moneyprint.app.service import Service
-from moneyprint.lab import bot, istatistik, lig, rapor, turnuva, veri, worker
-from moneyprint.lab.haber import NewsData, _usable, news_gate, parse_timeline
+from moneyprint.lab import bot, istatistik, kaynak, lig, rapor, sezgi, turnuva, veri, worker
+from moneyprint.lab.haber import SERIES, NewsData, _effect, _usable, news_gate, parse_timeline
 from moneyprint.models import Candle
 
 H, DAY = 3_600_000, 86_400_000
@@ -274,29 +275,31 @@ def test_luck_corrections_on_pure_noise():
     rng = random.Random(5)
     noise = [[rng.gauss(0, 0.02) for _ in range(200)] for _ in range(100)]
     srs = [istatistik.sharpe(r) for r in noise]
-    best = noise[srs.index(max(srs))]
-    import statistics
-    assert istatistik.dsr(best, 100, statistics.variance(srs)) < 0.95  # en iyi gürültü geçmemeli
     assert 0.2 < istatistik.pbo(noise) < 0.8
-    assert istatistik.luck(best, istatistik.boot_max(noise)) > 0.05
-    a, b = istatistik.boot_max(noise[:50]), istatistik.boot_max(noise[50:])
-    assert [max(x) for x in zip(a, b)] == istatistik.boot_max(noise)  # turlar sonradan birleştirilebilir
+    p = istatistik.luck(noise)
+    assert min(p) > 0.05 and p.index(min(p)) == srs.index(max(srs))
     skilled = noise[:-1] + [[0.02 + rng.gauss(0, 0.02) for _ in range(200)]]
-    assert istatistik.pbo(skilled) < 0.05
-    assert istatistik.luck(skilled[-1], istatistik.boot_max(skilled)) < 0.05
+    assert istatistik.pbo(skilled) < 0.05 and istatistik.luck(skilled)[-1] < 0.05
+    assert istatistik.luck([[0.0] * 200, noise[0]])[0] == 1.0  # hiç işlem yapmayan
 
 
 def test_luck_test_is_calibrated():
-    """Tamamı şans olan 40 yarışın en iyisi, şans testini yaklaşık 20'de 1 geçmeli."""
-    import statistics
+    """Tamamı şans olan 40 yarışın en iyisi, şans testini yaklaşık 20'de 1 geçmeli; az işlem yapan botlar da olsa."""
     rng, passed = random.Random(3), 0
     for _ in range(40):
-        market_move = [rng.gauss(0, 0.03) for _ in range(150)]
-        trials = [[0.6 * x + rng.gauss(0, 0.02) for x in market_move] for _ in range(30)]
-        trials = [[x - statistics.fmean(t) + rng.gauss(0, 0.03 / 150 ** 0.5) for x in t] for t in trials]
-        best = max(trials, key=istatistik.sharpe)
-        passed += istatistik.luck(best, istatistik.boot_max(trials, 60)) < 0.05
-    assert passed <= 7
+        trials = [[rng.gauss(0, 0.03) if rng.random() < share else 0.0 for _ in range(150)]
+                  for share in (1.0, 0.5, 0.1) for _ in range(20)]
+        passed += min(istatistik.luck(trials, boots=500)) < 0.05
+    assert passed <= 6
+
+
+def test_alpha_removes_what_the_market_gave():
+    rng = random.Random(1)
+    btc = [rng.gauss(0.01, 0.05) for _ in range(150)]
+    a = istatistik.alpha([0.7 * x for x in btc], btc)
+    assert max(map(abs, a)) < 1e-12
+    b = istatistik.alpha([0.7 * x + 0.005 for x in btc], btc)
+    assert abs(sum(b) / len(b) - 0.005) < 1e-9
 
 
 # --- turnuva ----------------------------------------------------------------------------
@@ -320,6 +323,10 @@ def exam(mk, tmp_path, monkeypatch):
     return t, t.grade(plan, res, mk)
 
 
+def e_order(e, r):
+    return [x["id"] for x in e["aile"]].index(r["id"])
+
+
 def test_exam_grades_archives_and_next_round_learns(exam, tmp_path):
     t, e = exam
     assert e["adaylar"] and set(e["adaylar"][0]["gecti"]) == set(turnuva.TESTS)
@@ -327,13 +334,16 @@ def test_exam_grades_archives_and_next_round_learns(exam, tmp_path):
     again = turnuva.Tournament(str(tmp_path))
     assert again.total == 12 and not again.trials and len(again.past) == 12  # denemeler arşivde, sayı kaybolmaz
     assert again.state["no"] == 2 and again.last_exam()["no"] == 1 and again.pending == turnuva.SEASON_TRIALS
-    assert again.champions and len(again.state["elit"]) == 12
+    assert again.champions and 1 < len(again.elites) <= 12 and all(e["haftalik"] for e in again.elites)
     ids = {r["id"] for r in e["adaylar"]}
     assert ids <= set(again.state["sinanan"])
     ps = again.next_candidates(60, [])
     kinds = set(again._kind.values())
-    assert kinds == {"yeni", "komsu", "melez"} and all(bot.valid(p) for p in ps)
+    assert {"yeni", "komsu", "melez"} <= kinds and all(bot.valid(p) for p in ps)
     assert not ids & {bot.key(p) for p in ps}  # sınava giren ayar yeniden sınanmaz
+    assert not set(again.past[i]["id"] for i in range(12)) & {bot.key(p) for p in ps}  # denenen ayar yeniden denenmez
+    assert [x["id"] for x in again.family] == [r["id"] for r in sorted(e["adaylar"], key=lambda r: e_order(e, r))]
+    assert len({len(x["alfa"]) for x in again.family}) == 1 and again.state["gunce"][-1]["deneme"] == 12
     rapor.export_exam(t.dir, e)
     t.export()
     with open(os.path.join(t.dir, "denemeler.csv"), encoding="utf-8-sig") as f:
@@ -356,8 +366,13 @@ def test_exam_windows_are_drawn_and_never_touch_training_or_vault():
     assert all(a > turnuva.KASA[1] and (b < turnuva.ELEME[0] or a > turnuva.ELEME[1]) for _, a, b in turnuva.KRIZLER)
 
 
+def one_core(folder):
+    veri.write_json(os.path.join(worker.reports_dir(str(folder)), "kontrol.json"), {"guc": "normal"})
+
+
 def test_half_finished_exam_resumes_with_same_plan(mk, tmp_path, monkeypatch):
     monkeypatch.setattr(turnuva, "RANDOM_BOTS", 3)
+    one_core(tmp_path)
     lab = worker.Lab(str(tmp_path), news=NewsData(str(tmp_path), FakeNews()))
     lab.mk, lab.pools = mk, turnuva.pools(mk["tr"].first_month)
     monkeypatch.setattr(lab.t.finalists.__func__, "__defaults__", (2,))
@@ -368,19 +383,20 @@ def test_half_finished_exam_resumes_with_same_plan(mk, tmp_path, monkeypatch):
     monkeypatch.setattr(lab, "stopping", lambda: len(turns) >= 4 or turns.append(1) and False)
     assert not lab.exam()
     saved = veri.read_json(lab.t.partial_path, None)
-    assert len(saved["sonuc"]) == 4
+    ready = len(saved["sonuc"])
+    assert 0 < ready < len(lab_jobs(saved["plan"]))
     calls, real = [], turnuva.run_job
     monkeypatch.setattr(turnuva, "run_job", lambda *a: calls.append(1) or real(*a))
     lab = worker.Lab(str(tmp_path), news=NewsData(str(tmp_path), FakeNews()))
     lab.mk, lab.pools = mk, turnuva.pools(mk["tr"].first_month)
-    assert lab.exam() and len(calls) == len(lab_jobs(saved["plan"])) - 4
+    assert lab.exam() and len(calls) == len(lab_jobs(saved["plan"])) - ready
     assert lab._exam["pencereler"] == saved["plan"]["pencereler"] and not os.path.exists(lab.t.partial_path)
     e = lab.screen()
     assert e["sampiyonlar"][0]["egri"] and set(e["kiyaslar"]) > {"BTC al-bekle", "Zar atan bot"} and e["sinav_sayisi"] == 1
 
 
 def lab_jobs(plan):
-    return [1] * 3 + [1 for i in plan["adaylar"] for _ in range(5 + len(plan["komsular"][i]))]
+    return [1] * 3 + [1 for i in plan["adaylar"] for _ in range(6 + len(plan["komsular"][i]))]
 
 
 def test_vault_opens_once_per_bot_and_gets_harder(mk, tmp_path, monkeypatch):
@@ -483,10 +499,11 @@ def test_news_history_builds_filters_without_lookahead(tmp_path, monkeypatch):
     s, t = FakeNews(), 1_800_000_000
     monkeypatch.setattr("moneyprint.lab.haber.PACKED", str(tmp_path / "yok.csv"))
     n = NewsData(str(tmp_path), s)
-    assert [n.sync_history(t), n.sync_history(t + 1), n.sync_history(t + 30), n.sync_history(t + 60)] == [
-        False, False, False, True]
-    assert s.calls == 4  # korku endeksi + üç seri; aralık dolmadan istek yok
-    assert not n.sync_history(t + 3600) and s.calls == 4  # bir gün boyunca yeniden istenmez
+    total = len(SERIES)
+    assert not n.sync_history(t) and not n.sync_history(t + 1) and s.calls == 2  # aralık dolmadan istek yok
+    assert [n.sync_history(t + 30 * i) for i in range(1, total)] == [False] * (total - 2) + [True]
+    assert s.calls == 1 + total  # korku endeksi + seriler
+    assert not n.sync_history(t + 3600) and s.calls == 1 + total  # bir gün boyunca yeniden istenmez
     again = NewsData(str(tmp_path), FakeNews())
     assert len(again.history) >= 700 and set(again.moods()) == {"haber", "korku"}
     assert _usable("2021-01-01") == turnuva._ts(2021, 1, 3) - 1  # gün bitmeden kullanılamaz
@@ -517,8 +534,8 @@ def test_news_rate_limit_backs_off_and_resumes(tmp_path, monkeypatch):
     assert n.summary()["hata"] == "yoğun"  # ekrana ham hata ya da adres çıkmaz
     s.busy = False
     n = NewsData(str(tmp_path), s)  # kapat-aç sonrası da sürer
-    done = [n.sync_history(t + i * 30) for i in range(3)]
-    assert done == [False, False, True] and not n.summary()["hata"]
+    done = [n.sync_history(t + i * 30) for i in range(len(SERIES))]
+    assert done == [False] * (len(SERIES) - 1) + [True] and not n.summary()["hata"]
 
 
 def test_packed_news_history_only_downloads_new_days(tmp_path):
@@ -579,15 +596,15 @@ def test_lab_loop_writes_screen_and_reports(tmp_path, monkeypatch):
     big = market(days)
     lab = worker.Lab(str(tmp_path), client=None, news=NewsData(str(tmp_path), FakeNews()))
     monkeypatch.setattr(worker.Lab, "sync", lambda s: None)
-    monkeypatch.setattr(worker.Lab, "news_tick", lambda s: None)
-    monkeypatch.setattr(worker.Lab, "sync_news_history", lambda s: None)
+    monkeypatch.setattr(worker, "SLICE", 0.5)
+    one_core(tmp_path)
     lab.mk, lab.pools = {"tr": big}, turnuva.pools(big.first_month)
     lab.t.state["toplam"] = 300
     for _ in range(3):
         lab.step()
     lab.write_screen()
     e = veri.read_json(veri.screen_path(str(tmp_path)), None)
-    assert e["sezon"]["deneme"] == 303 and e["sezon"]["sezonda"] == 3 and e["dersler"]["notlar"]
+    assert e["sezon"]["deneme"] == 300 + e["sezon"]["sezonda"] > 302 and e["dersler"]["notlar"]
     assert "lig" not in e and not (tmp_path / "reports" / "ogrenme_1.4" / "lig.json").exists()  # canlı lig 1.7'ye kadar kapalı
     assert isinstance(e["haber"]["liste"], list) and isinstance(e["haber"]["son"], str)
     d = tmp_path / "reports" / "ogrenme_1.4"
@@ -602,7 +619,7 @@ def test_lab_process_start_stop_and_ui_state(tmp_path):
     p = LabProcess(str(tmp_path), command=[sys.executable, "-c", code, str(tmp_path)])
     assert p.on and not p.running()
     p.set_on(True)
-    veri.write_json(veri.screen_path(str(tmp_path)), {"surum": 2, "ts": time.time(), "is": {"is": "x"}, "sezon": {"deneme": 5},
+    veri.write_json(veri.screen_path(str(tmp_path)), {"surum": 3, "ts": time.time(), "is": {"is": "x"}, "sezon": {"deneme": 5},
                                                          "testler": turnuva.TESTS, "sampiyonlar": [{"ad": "T", "not": 4}]})
     assert p.screen()["calisiyor"] and p.mini()["lider"] == {"ad": "T", "not": 4, "test": 7}
     with pytest.raises(ValueError):
@@ -687,12 +704,252 @@ def test_report_view_and_package_leak_nothing(tmp_path):
 def test_late_news_history_becomes_a_filter(tmp_path, monkeypatch):
     monkeypatch.setattr("moneyprint.lab.haber.PACKED", str(tmp_path / "yok.csv"))
     lab = worker.Lab(str(tmp_path), news=NewsData(str(tmp_path), FakeNews()))
-    lab.mk, t = {"tr": market(400)}, [1_800_000_000]
-    monkeypatch.setattr("moneyprint.lab.haber.time.time", lambda: t[0])
-    for _ in range(6):
-        lab.sync_news_history()
-        t[0] += 30
-    assert "haber" in lab.moods()
+    lab.mk = {"tr": market(400)}
+    lab.sync_info()
+    assert "haber" not in lab.moods()
+    monkeypatch.setattr("moneyprint.lab.worker.INFO_EVERY", 0)
+    for i in range(len(SERIES)):
+        lab.collector.news.sync_history(1_800_000_000 + 30 * i)
+    lab.collector.version += 1
+    lab.sync_info()  # yepyeni bir seri: turun bitmesi beklenmez
+    assert "haber" in lab.moods() and "konu_yasak_fark" in lab.m.infos()
+    assert "konu_yasak" in veri.read_json(worker.local_path(str(tmp_path), "bilgi.json"), {})["seri"]  # yardımcılar buradan okur
+
+
+# --- 1.4.3: yöntemler, sezgi, bütçe, erken eleme, kaynaklar ------------------------------------
+def own(method, m, seed=1, **kw):
+    return {**bot.sample(random.Random(seed), [], method, m.infos()), "market_filter": "yok", "coin_k": 5, **kw}
+
+
+@pytest.mark.parametrize("method", ["kural", "model"])
+def test_own_methods_never_see_the_future(method):
+    """Son 200 günü değiştirmek, o günden önceki tek bir kararı bile değiştirmemeli."""
+    long, cut = market(1000), 800
+    short = bot.Market({iv: {s: cs[: cut * (DAY // veri.SPANS[iv])] for s, cs in {**d, **({"USDT_TRY": long.cash[iv]})}.items()}
+                        for iv, d in long.candles.items()}, long.universe)
+    ps = [own(method, long, seed) for seed in range(8)]
+    if method == "model":
+        ps = [{**p, "tur": k, "bilgi": g, "ufuk": 7, "egitim": 0} for p, k, g in zip(ps, ["dogrusal", "agac"], ["hepsi", "fiyat"])]
+    seen = 0
+    for p in ps:
+        a, b = (x.own_signals(p)(None, "ADA_TRY", x.candles["1d"]["ADA_TRY"]) for x in (long, short))
+        assert a["al"][:cut] == b["al"] and a["sat"][:cut] == b["sat"]
+        seen += sum(b["al"])
+    assert seen > 0
+
+
+def test_model_never_trains_on_reserved_coins():
+    """Sınav coinlerinin fiyatı değişince eğitim coinlerinin tahmini değişmemeli."""
+    a = market(900)
+    c = {iv: {**{s: cs for s, cs in d.items()}, "USDT_TRY": a.cash[iv]} for iv, d in a.candles.items()}
+    c["1d"] = {**c["1d"], "LTC_TRY": series("bambaşka", 900)}
+    b = bot.Market(c, a.universe)
+    pool = frozenset(COINS) - {"LTC_TRY"}
+    p = {"tur": "dogrusal", "bilgi": "fiyat", "ufuk": 7, "egitim": 0}
+    for x in (a, b):
+        x.attach(None, pool)
+    x, y = a.tahmin.get(p), b.tahmin.get(p)
+    assert (np.nan_to_num(x["ADA_TRY"]) == np.nan_to_num(y["ADA_TRY"])).all() and np.nansum(x["ADA_TRY"]) > 0
+
+
+def test_model_finds_a_planted_pattern():
+    """Dün çok yükselen coin yarın da yükseliyorsa model bunu bulmalı."""
+    rng, c = random.Random(2), {}
+    for s in COINS:
+        px, r, out = 100.0, 0.0, []
+        for i in range(900):
+            o, r = px, 0.9 * r + rng.gauss(0, 0.01)
+            px *= 1 + r + rng.gauss(0, 0.005)
+            t = T0 + i * DAY
+            out.append(Candle(t, o, max(o, px), min(o, px), px, 1000.0, t + DAY - 1))
+        c[s] = out
+    m2 = bot.Market({"1d": c, "4h": {}}, {"2021Q1": COINS})
+    m2.attach(None, frozenset(COINS))
+    for kind in ("dogrusal", "agac"):
+        t = m2.tahmin.get({"tur": kind, "bilgi": "fiyat", "ufuk": 3, "egitim": 0})
+        x = np.concatenate([t[s][400:-3] for s in COINS])
+        y = np.concatenate([m2.bilgi.forward(s, 3)[400:-3] for s in COINS])
+        assert np.nanmean(y[x > 0.8]) > np.nanmean(y[x < 0.2]) + 0.01
+
+
+def test_model_cache_is_shared_and_ignores_broken_files(tmp_path):
+    a, p = market(500), {"tur": "dogrusal", "bilgi": "fiyat", "ufuk": 7, "egitim": 0}
+    a.attach(None, None, str(tmp_path / "t"))
+    x = a.tahmin.get(p)
+    (f,) = (tmp_path / "t").iterdir()
+    b = market(500)
+    b.attach(None, None, str(tmp_path / "t"))
+    assert (np.nan_to_num(b.tahmin.get(p)["ADA_TRY"]) == np.nan_to_num(x["ADA_TRY"])).all()
+    f.write_bytes(b"bozuk")
+    b.attach(None, None, str(tmp_path / "t"))
+    assert (np.nan_to_num(b.tahmin.get(p)["ADA_TRY"]) == np.nan_to_num(x["ADA_TRY"])).all()
+
+
+def test_rule_bot_family_operations_stay_valid(m):
+    rng, infos = random.Random(4), m.infos() if m.bilgi else None
+    a, b = (bot.sample(rng, None, "kural", infos) for _ in range(2))
+    for p in [a, b, *bot.neighbors(a, rng, 20, None, infos), *[x for _ in range(20) if (x := bot.cross(a, b, rng))]]:
+        assert bot.valid(p) and 1 <= len(p["al"]) <= bot.MAX_BUY and p["interval"] == "1d"
+    team = bot.sample(rng, None, "takim", infos, [a, b, params()])
+    assert team["strategy_name"] == "takim" and bot.valid(team) and bot.neighbors(team, rng, 3, None, infos)
+    json.loads(json.dumps(team))
+
+
+def test_team_shares_the_money(m):
+    a, b = params(), bot.STARTERS[3]
+    end = m.archive_end
+    parts = [bot.daily(bot.play(p, m, *turnuva.ELEME).equity_curve, *turnuva.ELEME) for p in (a, b)]
+    team = bot.play({"strategy_name": "takim", "uyeler": [a, b]}, m, *turnuva.ELEME)
+    assert end and team.equity_curve[-1][1] == pytest.approx((parts[0][-1][1] + parts[1][-1][1]) / 2)
+
+
+def test_early_stop_equals_first_year_of_full_run(m):
+    p = params()
+    full = bot.evaluate(p, m, *turnuva.ELEME, floor=turnuva.OPEN_FLOOR)
+    plain = bot.evaluate(p, m, *turnuva.ELEME)
+    assert {k: v for k, v in full.items() if k != "ilk"} == plain  # ölçüm sonucu değiştirmez
+    cut = bot.evaluate(p, m, *turnuva.ELEME, floor=full["ilk"] + 1)
+    assert cut["elendi"] and cut["skor"] == cut["ilk"] == full["ilk"] and not cut["haftalik"]
+
+
+def test_floor_keeps_the_good_ones(tmp_path):
+    t = turnuva.Tournament(str(tmp_path), seed=1)
+    assert t.floor(params()) == turnuva.OPEN_FLOOR  # ölçüm yokken kimse elenmez
+    rng = random.Random(1)
+    for i in range(3000):
+        q = rng.gauss(-10, 10)
+        t.trials[f"{i:010x}"] = {"id": f"{i:010x}", "p": params(), "skor": q + rng.gauss(0, 3), "ilk": q + rng.gauss(0, 5)}
+    limit = t._find_floor()
+    rows = sorted(t.trials.values(), key=lambda x: -x["skor"])
+    assert sum(x["ilk"] >= limit for x in rows[:150]) >= 145 and sum(x["ilk"] < limit for x in rows) > 1200
+
+
+def test_budget_follows_success_but_never_closes_a_method():
+    stats = {}
+    trials = [{"p": {"strategy_name": m}, "skor": s + i % 7, "id": i} for m, s in (("model", 10), ("trend", 0)) for i in range(300)]
+    for _ in range(5):
+        sezgi.credit(stats, trials)
+    s = sezgi.shares(stats, bot.METHODS)
+    assert abs(sum(s.values()) - 1) < 1e-9 and max(s, key=s.get) == "model"
+    assert min(s.values()) >= sezgi.LOW * 0.9 and s["model"] <= sezgi.HIGH * 1.1
+
+
+def test_intuition_learns_which_settings_work():
+    rng, z = random.Random(1), sezgi.Sezgi()
+
+    def batch(n):
+        ps = [bot.sample(rng, []) for _ in range(n)]
+        return [{"p": p, "skor": 10 * (p["exposure"] == 0.5) - 5 * (p["interval"] == "4h") + rng.gauss(0, 3)} for p in ps]
+    z.learn(batch(1500))
+    assert z.accuracy is None  # görmediği veriyle ölçülmeden isabet yazılmaz
+    z.learn(batch(300))
+    assert z.accuracy > 0.6
+    good, bad = params(exposure=0.5, interval="1d"), params(exposure=1.0, interval="4h")
+    assert z.predict(good) > z.predict(bad)
+
+
+def test_round_without_new_behaviour_skips_the_exam(exam, mk):
+    t, e = exam
+    for x in e["aile"]:  # aynı davranan ayar yeniden sınava alınmaz
+        t.trials[f"{int(x['id'], 16) ^ 1:010x}"] = {"id": f"{int(x['id'], 16) ^ 1:010x}", "ts": 1, "p": params(), "kaynak": "yeni", "skor": 5.0,
+                                                 "islem": 50, "haftalik": x["egitim"], "donemler": [1.0]}
+    assert t.finalists() == []
+    no = t.state["no"]
+    t.close_round(None)
+    assert t.state["no"] == no + 1 and len(t.state["sinavlar"]) == 1 and "sınav yapılmadı" in rapor.diary(t.state["gunce"])[0]["metin"][-1]
+
+
+def test_state_of_1_4_2_migrates(tmp_path):
+    d = tmp_path / "reports" / "ogrenme_1.4"
+    elite = [params(), params(stop_atr=6.0)]
+    veri.write_json(str(d / "sezon.json"), {
+        "no": 49, "hedef": 3000, "toplam": 144000, "surum": 2, "tur_bas": 10, "sans": [0.1], "sinanan": ["abc"],
+        "sinavlar": [{"no": 48}], "eski_sinavlar": [{"no": 1}], "elit": [{"id": bot.key(p), "p": p, "skor": 27.6} for p in elite]})
+    veri.write_json(str(d / "sampiyonlar.json"), [{"id": "x"}])
+    t = turnuva.Tournament(str(tmp_path))
+    assert t.total == 144000 and t.state["no"] == 49 and [x["no"] for x in t.state["eski_sinavlar"]] == [1, 48]
+    assert veri.read_json(str(d / "sampiyonlar_eski.json"), None) == [{"id": "x"}] and t.champions == []
+    first = t.next_candidates(5, [])
+    assert {bot.key(p) for p in first[:2]} == {bot.key(p) for p in elite}  # eskinin en iyileri ilk sırada yeniden ölçülür
+    again = turnuva.Tournament(str(tmp_path))
+    assert again.state["surum"] == 3 and len(again.state["eski_sinavlar"]) == 2
+
+
+def test_old_archives_are_thinned_not_deleted(tmp_path):
+    t = turnuva.Tournament(str(tmp_path))
+    row = {"id": "00000000aa", "ts": 1, "p": params(), "skor": 1.0, "donemler": [1.0] * 8, "islem": 3}
+    for no in range(1, 31):
+        t._write_archive(no, [row])
+    t.state["no"] = 31
+    for _ in range(10):
+        t._thin()
+    assert t.state["ince"] == 31 - turnuva.FAT_ROUNDS - 1
+    (old,), (new,) = (list(turnuva._read_lines(t._archive(n))) for n in (3, 30))
+    assert "donemler" not in old and old["p"] == row["p"] and new == row
+
+
+class FakeSource:
+    def __init__(self):
+        self.urls = []
+
+    def get(self, url, params=None, timeout=0, **k):
+        self.urls.append(url)
+        t0 = 1_700_000_000 - 300 * 86400
+        ts = [t0 + i * 86400 for i in range(300)]
+        data = {"chart": {"result": [{"timestamp": ts, "indicators": {"quote": [{"close": [None, *range(1, 300)]}]}}]}}
+        return type("R", (), {"raise_for_status": lambda s: None, "status_code": 200, "json": lambda s: data})()
+
+
+def test_sources_grow_and_back_off(tmp_path):
+    one = [k for k in kaynak.KAYNAKLAR if k.tur == "yahoo"][:1]
+    s = FakeSource()
+    k = kaynak.Kaynaklar(str(tmp_path), s, one)
+    now = 1_700_000_000
+    assert k.sync_next(now) == one[0].ad and len(k.data[one[0].ad]) == 299 - 0
+    assert k.sync_next(now + 60) == "" and len(s.urls) == 1  # aynı gün yeniden istenmez
+    again = kaynak.Kaynaklar(str(tmp_path), s, one)
+    assert again.data == k.data and again.summary()[0]["gun"] == 299
+
+    class Down:
+        def get(self, *a, **k):
+            raise OSError("kapalı")
+    k = kaynak.Kaynaklar(str(tmp_path / "x"), Down(), one)
+    assert k.sync_next(now) == "" and k.state[one[0].ad]["sonraki"] == now + 120 and k.summary()[0]["hata"] == "ulaşılamadı"
+
+
+class Headlines(FakeNews):
+    def get(self, url, params=None, **k):
+        if (params or {}).get("mode") != "artlist":
+            return super().get(url, params, **k)
+        self.calls += 1
+        d = params["STARTDATETIME"][:8]
+        arts = [{"title": f"Bitcoin hacked again , number {i}", "seendate": f"{d}T000000Z", "domain": "a.com"} for i in range(5)] * 2
+        return type("R", (), {"raise_for_status": lambda s: None, "json": lambda s: {"articles": arts}})()
+
+
+def test_headlines_fill_backwards_once(tmp_path):
+    s, now = Headlines(), 1_800_000_000
+    n = NewsData(str(tmp_path), s)
+    n.state["sonraki"] = 0
+    assert n.sync_headlines(now) and not n.sync_headlines(now + 1)  # istekler arasında beklenir
+    assert n.sync_headlines(now + 60)
+    a, b = n.state["haftalar"]
+    assert a - b == 7 * 86400 and len(n.titles()) == 10 and "again, number" in n.titles()[0][1]  # aynı başlık bir kez
+    again = NewsData(str(tmp_path), s)
+    assert again.titles() == n.titles() and again.sync_headlines(now + 200) and len(again.state["haftalar"]) == 3
+
+
+def test_event_study_counts_overlapping_days_once():
+    closes = {i: 100.0 * (1.01 if i % 40 < 7 else 1.0) ** (i % 40) for i in range(18262, 18262 + 800)}
+    days = [time.strftime("%Y-%m-%d", time.gmtime(k * 86400)) for k in closes]
+    r = _effect("x", days, closes, 7)
+    assert 100 <= r["gun"] <= 115  # 800 gün, yedişer günlük ayrı pencereler
+    assert abs(r["t"]) < 2
+
+
+def test_worker_count_leaves_room_for_the_user():
+    assert worker.worker_count(12, 16) == 8 and worker.worker_count(4, 16) == 3
+    assert worker.worker_count(8, 5) == 2 and worker.worker_count(2, 1) == 1
 
 
 def test_packaged_files_reach_the_installer():

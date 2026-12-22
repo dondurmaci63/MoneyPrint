@@ -1,6 +1,8 @@
-"""Sahte botlar: ayar uzayı, tek bir botun geçmişte ya da canlı ligde oynatılması ve puanı.
+"""Sahte botlar: yöntem ve ayar uzayı, tek bir botun geçmişte ya da canlı ligde oynatılması ve puanı.
 
 Öğrenme modu Ayarlar sekmesini hiç okumaz: her botun bütün ayarı burada üretilen `p` sözlüğündedir.
+Yöntemler üç aileden gelir: hazır stratejiler (SPACE'in ilk dördü), kuralını kendi kuran ve veriden öğrenen botlar
+("kural", "model") ve birkaç botun parayı eşit bölüştüğü "takim".
 Bütün ölçüler dolar bazındadır (TL getirisi USDT/TRY'ye bölünür); TL'nin değer kaybı başarı gibi görünmesin.
 """
 
@@ -15,13 +17,18 @@ import json
 import random
 import statistics
 import time
+from types import SimpleNamespace
 from typing import Callable, Iterable
+
+import numpy as np
 
 from ..backtest import run_backtest
 from ..config import Settings
 from ..engine import CASH_SYMBOL
-from ..indicators import ema
+from ..indicators import atr, ema
 from ..models import Candle
+from ..strategy import BaseStrategy, Signal
+from . import ozellik
 
 DAY = 86_400_000
 WEEK = 7 * DAY
@@ -30,6 +37,7 @@ FEE = 0.001
 SLIPPAGE = 0.0015  # küçük TRY paritelerinde fiyat kayması; 1.3'teki %0,05 fazla iyimserdi
 DELIST = 3 * DAY
 MIN_TRADES = 15
+QUICK = 364 * DAY  # erken eleme bu kadarlık bölümde yapılır
 EXTRA_MOODS = ("haber", "korku", "fonlama")  # mumlardan değil dış kaynaktan gelen filtreler
 
 COMMON = {
@@ -56,7 +64,14 @@ SPACE = {
                 "ema_trend": [50, 100, 200]},
     "breakout": {"donchian": [10, 20, 40, 55], "ema_trend": [50, 100, 200], "rsi_max_entry": [70.0, 85.0, 100.0]},
 }
-NAMES = {"regime": "Rejim", "trend": "Trend", "meanrev": "Dip", "breakout": "Kırılım", "random": "Zar"}
+OWN = ("kural", "model")  # yalnızca günlük mum
+SPACE["kural"] = {"interval": ["1d"], "sat_kural": ["herhangi", "hepsi"]}
+SPACE["model"] = {"interval": ["1d"], "tur": ["dogrusal", "agac"], "bilgi": ["fiyat", "piyasa", "haber", "hepsi"],
+                  "ufuk": [3, 7, 14, 30], "egitim": [0, 1, 2], "esik": [0.6, 0.7, 0.8, 0.9, 0.95], "cikis": [0.2, 0.35, 0.5]}
+METHODS = [*SPACE, "takim"]
+MAX_BUY, MAX_SELL, TEAM = 4, 2, 4
+NAMES = {"regime": "Rejim", "trend": "Trend", "meanrev": "Dip", "breakout": "Kırılım", "random": "Zar",
+         "kural": "Kural", "model": "Model", "takim": "Takım"}
 STARTERS = [
     {"strategy_name": "regime", "interval": "1d", "coin_k": 5, "coin_secim": "koklu", "exposure": 1.0, "max_pos": 8, "cash_usdt": True,
      "stop_atr": 6.0, "take_profit_atr": 1000.0, "trailing_atr": 0.0, "vol_target": 0.0, "market_filter": "yok",
@@ -89,6 +104,12 @@ def key(p: dict) -> str:
 
 
 def valid(p: dict) -> bool:
+    if p["strategy_name"] == "takim":
+        return 2 <= len(p["uyeler"]) <= TEAM and len({key(q) for q in p["uyeler"]}) == len(p["uyeler"])
+    if p["strategy_name"] == "kural":
+        return bool(p["al"]) and bool(p["sat"]) and all(len({c[0] for c in p[k]}) == len(p[k]) for k in ("al", "sat"))
+    if p["strategy_name"] == "model":
+        return p["cikis"] < p["esik"]
     if p["strategy_name"] == "regime":
         return p["regime_sell_votes"] < p["regime_buy_votes"]
     if p["strategy_name"] == "trend":
@@ -100,18 +121,68 @@ def space_of(p: dict) -> dict:
     return {**COMMON, **SPACE[p["strategy_name"]]}
 
 
-def sample(rng: random.Random, moods: Iterable[str] | None = None) -> dict:
-    """Rastgele bot. moods: verisi inmiş piyasa filtreleri (haber geçmişi inmediyse o filtre denenmez)."""
-    name = rng.choice(list(SPACE))
+def _condition(rng: random.Random, names: list[str]) -> list:
+    n = rng.choice(names)
+    return [n, rng.choice("<>"), rng.choice(ozellik.grid(n))]
+
+
+def _own(p: dict) -> bool:
+    return p["strategy_name"] in OWN
+
+
+def sample(rng: random.Random, moods: Iterable[str] | None = None, method: str | None = None,
+           infos: list[str] | None = None, elites: list[dict] | None = None) -> dict:
+    """Rastgele bot. moods: verisi inmiş piyasa filtreleri (haber geçmişi inmediyse o filtre denenmez).
+    infos: kuralların kurulabileceği bilgiler. elites: takım kurulacak denenmiş botlar."""
+    name = method or rng.choice([k for k in SPACE if k not in OWN])
+    if name == "takim":
+        pool = [e for e in elites or [] if e["strategy_name"] != "takim"]
+        for _ in range(20):
+            if len({key(e) for e in pool}) < 2:
+                break
+            p = {"strategy_name": "takim", "uyeler": sorted(rng.sample(pool, min(len(pool), rng.randint(2, TEAM))), key=key)}
+            if valid(p):
+                return p
+        name = "model"
     while True:
         p = {"strategy_name": name, **{k: rng.choice(v) for k, v in {**COMMON, **SPACE[name]}.items()}}
+        if name == "kural":
+            names = infos or list(ozellik.COIN)
+            p["al"] = sorted(_condition(rng, names) for _ in range(rng.randint(1, MAX_BUY)))
+            p["sat"] = sorted(_condition(rng, names) for _ in range(rng.randint(1, MAX_SELL)))
         if valid(p) and (moods is None or p["market_filter"] == "yok" or p["market_filter"] in moods):
             return p
 
 
-def neighbors(p: dict, rng: random.Random, n: int, moods: Iterable[str] | None = None) -> list[dict]:
+def _rewrites(p: dict, rng: random.Random, infos: list[str]) -> list[dict]:
+    """Kuralın kendisini değiştirir: sınır bir basamak kayar, koşul eklenir, çıkar ya da yenisiyle değişir."""
+    out = []
+    for side, limit in (("al", MAX_BUY), ("sat", MAX_SELL)):
+        cs = p[side]
+        for i, (n, op, x) in enumerate(cs):
+            rest, g = cs[:i] + cs[i + 1:], ozellik.grid(n)
+            j = min(range(len(g)), key=lambda q: abs(g[q] - x))
+            out += [{**p, side: sorted(rest + [[n, op, g[q]]])} for q in (j - 1, j + 1) if 0 <= q < len(g)]
+            out.append({**p, side: sorted(rest + [_condition(rng, infos)])})
+            if rest:
+                out.append({**p, side: rest})
+        if len(cs) < limit:
+            out.append({**p, side: sorted(cs + [_condition(rng, infos)])})
+    return out
+
+
+def neighbors(p: dict, rng: random.Random, n: int, moods: Iterable[str] | None = None,
+              infos: list[str] | None = None) -> list[dict]:
     """Tek ayarı bir basamak değişmiş komşular."""
     out = {}
+    if p["strategy_name"] == "takim":  # üyelerden biri kendi komşusuyla değişir
+        for i, q in enumerate(p["uyeler"]):
+            for nb in neighbors(q, rng, 2, moods, infos):
+                t = {**p, "uyeler": sorted(p["uyeler"][:i] + [nb] + p["uyeler"][i + 1:], key=key)}
+                if valid(t):
+                    out[key(t)] = t
+        items = list(out.values())
+        return rng.sample(items, min(n, len(items)))
     for k, vals in space_of(p).items():
         if k == "market_filter" and moods is not None:
             vals = [v for v in vals if v == "yok" or v in moods]
@@ -122,19 +193,30 @@ def neighbors(p: dict, rng: random.Random, n: int, moods: Iterable[str] | None =
                 q = {**p, k: vs[j]}
                 if valid(q):
                     out[key(q)] = q
+    if p["strategy_name"] == "kural":
+        for q in _rewrites(p, rng, infos or list(ozellik.COIN)):
+            if valid(q) and key(q) != key(p):
+                out[key(q)] = q
     items = list(out.values())
     return rng.sample(items, min(n, len(items)))
 
 
 def cross(a: dict, b: dict, rng: random.Random) -> dict | None:
     """İki iyi botun karışımı: her ayar birinden gelir. Strateji a'nınkidir, b'den yalnızca ortak ayarlar alınır."""
-    p = {k: (b[k] if k in b and (k in COMMON or a["strategy_name"] == b["strategy_name"]) and rng.random() < 0.5 else v)
+    if "takim" in (a["strategy_name"], b["strategy_name"]):
+        members = {key(q): q for t in (a, b) for q in (t["uyeler"] if t["strategy_name"] == "takim" else [t])}
+        p = {"strategy_name": "takim", "uyeler": sorted(rng.sample(list(members.values()), min(TEAM, len(members))), key=key)}
+        return p if valid(p) and p != a and p != b else None
+    same = a["strategy_name"] == b["strategy_name"]
+    p = {k: (b[k] if k in b and (same or k in COMMON and not (k == "interval" and _own(a))) and rng.random() < 0.5 else v)
          for k, v in a.items()}
     return p if valid(p) and p != a and p != b else None
 
 
 def to_settings(p: dict, capital: float = CAPITAL) -> Settings:
     names = {f.name for f in dataclasses.fields(Settings)}
+    if _own(p):
+        p = {**p, "strategy_name": "regime"}  # sinyaller OwnStrategy'den gelir, motorun geri kalanı aynıdır
     slots = min(2 if p["coin_secim"] == "btc_eth" else p["coin_k"], p["max_pos"])
     return Settings(
         mode="paper", initial_capital=capital, reinvest_ratio=1.0, fee_rate=FEE, sizing="allocation",
@@ -157,6 +239,19 @@ def _quarter(day: int) -> str:
     return f"{t.tm_year}Q{(t.tm_mon - 1) // 3 + 1}"
 
 
+class OwnStrategy(BaseStrategy):
+    """Kural kuran ve öğrenen botların sinyali: günlük al/sat dizileri önceden hesaplanmıştır."""
+    warmup = 36
+
+    def at(self, d, i, in_position):
+        price, a = d["close"][i], d["atr"][i]
+        if a is None:
+            return Signal("hold", price, reason="yetersiz veri")
+        if in_position:
+            return Signal("sell", price, reason=d["sat_neden"]) if d["sat"][i] else Signal("hold", price)
+        return dataclasses.replace(self._buy(price, a, d["al_neden"]), atr=a) if d["al"][i] else Signal("hold", price)
+
+
 class Market:
     """Bellekteki piyasa: mumlar, o günkü coin listesi (hayatta kalma yanılgısı olmadan) ve piyasa havası."""
 
@@ -170,6 +265,7 @@ class Market:
         self._cache: collections.OrderedDict = collections.OrderedDict()
         self._allowed: dict = {}
         self._atrs: dict[str, dict] = {}
+        self._base: dict[str, dict] = {}
         self._quarters = sorted(universe)
         self.first_month = {}
         for k, v in self.candles["1d"].items():
@@ -178,6 +274,9 @@ class Market:
         self.data_start = min(self.first_month.values(), default="")  # veri buradan başlıyor, coin daha eski olabilir
         self.mood = self._moods()
         self.mood.update(extra_mood or {})
+        self.bilgi: ozellik.Bilgi | None = None  # attach() ile gelir
+        self.tahmin = None
+        self.btc_weeks: list[float] | None = None  # sınav dönemindeki haftalık BTC getirisi
         # sınav sonu: hâlâ işlem gören coinlerin çoğunun verisinin ulaştığı gün
         lasts = sorted(v[-1].close_time for v in self.candles["1d"].values())
         lasts = [t for t in lasts if t >= lasts[-1] - 60 * DAY]
@@ -195,6 +294,7 @@ class Market:
         names = [k for k in d if base_symbol(k) == sym]
         k = max(names, key=lambda k: d[k][-1].close_time) if names else sym
         d.setdefault(k, []).extend(candles)
+        self._base.pop(k, None)
         for sig in [s for s in self._cache if s[0] == interval and s[1] == k]:
             del self._cache[sig]
 
@@ -262,6 +362,50 @@ class Market:
             return True  # o tarihte bu veri yok: filtre karışmaz
         return ok[i] if i >= 0 else False
 
+    # --- kendi kuralını kuran ve öğrenen botlar --------------------------------------------
+    def attach(self, sources: dict | None = None, pool: frozenset | None = None, folder: str = "") -> None:
+        """Bilgi panelini ve model tahminlerini hazırlar. pool: modellerin eğitilebileceği coinler."""
+        from .model import Tahmin
+        self.bilgi = ozellik.Bilgi(self, sources)
+        self.tahmin = Tahmin(self.bilgi, pool if pool is not None else frozenset(self.first_month), folder)
+
+    def infos(self) -> list[str]:
+        return self.bilgi.names if self.bilgi else list(ozellik.COIN)
+
+    def own_signals(self, p: dict):
+        """run_backtest'in prepare'i: bir coinin al/sat dizileri."""
+        if self.bilgi is None:
+            self.attach()
+        b, scores = self.bilgi, self.tahmin.get(p) if p["strategy_name"] == "model" else None
+        market = {n for n in b.names if n not in ozellik.COIN}
+
+        def test(f: np.ndarray, cond: list, missing: bool) -> np.ndarray:
+            n, op, x = cond
+            if n not in b.row:  # kaynağı henüz inmemiş bilgi
+                return np.full(f.shape[1], missing)
+            v = f[b.row[n]]
+            with np.errstate(invalid="ignore"):
+                ok = v > x if op == ">" else v < x
+            return np.where(np.isnan(v), missing if n in market else False, ok)
+
+        def fn(_strategy, sym, candles):
+            base = self._base.get(sym)
+            if base is None:
+                base = self._base[sym] = {"close": [c.close for c in candles], "atr": atr(candles, 14)}
+            if scores is not None:
+                v = np.nan_to_num(scores[sym], nan=-1.0) if sym in scores else np.full(len(candles), -1.0)
+                buy, sell = v >= p["esik"], (v >= 0) & (v <= p["cikis"])
+                why = ("model: yükseliş bekliyor", "model: beklenti düştü")
+            else:
+                f = b.coin(sym)
+                buy = np.all([test(f, c, True) for c in p["al"]], axis=0)
+                hits = [test(f, c, False) for c in p["sat"]]
+                sell = np.all(hits, axis=0) if p["sat_kural"] == "hepsi" else np.any(hits, axis=0)
+                buy &= ~sell
+                why = ("kural: alış koşulları tamam", "kural: satış koşulu")
+            return {**base, "al": buy.tolist(), "sat": sell.tolist(), "al_neden": why[0], "sat_neden": why[1]}
+        return fn
+
     # --- gösterge önbelleği --------------------------------------------------------------
     def atrs(self, interval: str) -> dict:
         d = self._atrs.setdefault(interval, {})
@@ -286,8 +430,13 @@ class Market:
 
 
 def play(p: dict, m: Market, start: int, end: int, pool: frozenset | None = None, *, close_end: bool = True,
-         news_ok: Callable[[str, int], bool] | None = None, cost: float = 1.0):
+         news_ok: Callable[[str, int], bool] | None = None, cost: float = 1.0, check=None):
     """Botu [start, end] aralığında oynatır, motoru döndürür. Canlı lig de aynı kodla yeniden oynatılır."""
+    if p["strategy_name"] == "takim":  # para üyelere eşit bölünür, her üye kendi payını yönetir
+        parts = [play(q, m, start, end, pool, close_end=close_end, news_ok=news_ok, cost=cost) for q in p["uyeler"]]
+        curves = [dict(daily(e.equity_curve, start, end)) for e in parts]
+        return SimpleNamespace(equity_curve=[(t, statistics.fmean([c[t] for c in curves])) for t in curves[0]],
+                               trades=[t for e in parts for t in e.trades])
     s = dataclasses.replace(to_settings(p), fee_rate=FEE * cost)
     iv, k, mood, how = p["interval"], p["coin_k"], p["market_filter"], p["coin_secim"]
     names = m.symbols_between(start, end, k, pool, how)
@@ -307,7 +456,8 @@ def play(p: dict, m: Market, start: int, end: int, pool: frozenset | None = None
         return base[sym] in coins and (news_ok is None or news_ok(base[sym], ts))
 
     return run_backtest(s, data, start_ts=start, end_ts=end, slippage=SLIPPAGE * cost, allow=allow,
-                        prepare=m.prepare(iv), close_end=close_end, delist_ms=DELIST, atr_cache=m.atrs(iv))
+                        prepare=m.own_signals(p) if _own(p) else m.prepare(iv), strategy=OwnStrategy if _own(p) else None,
+                        close_end=close_end, delist_ms=DELIST, atr_cache=m.atrs(iv), check=check)
 
 
 # --- eğri ve puan ----------------------------------------------------------------------
@@ -366,12 +516,23 @@ def measure(curve, m: Market, start: int, end: int, trades: Iterable = ()) -> di
 
 
 def evaluate(p: dict, m: Market, start: int, end: int, pool: frozenset | None = None, with_trades: bool = False,
-             cost: float = 1.0, strict: bool = True) -> dict:
-    """strict=False: kısa bir sınav döneminde az işlem cezalandırılmaz (ceza dönemler birleşince verilir)."""
-    e = play(p, m, start, end, pool, cost=cost)
+             cost: float = 1.0, strict: bool = True, floor: float | None = None) -> dict:
+    """strict=False: kısa bir sınav döneminde az işlem cezalandırılmaz (ceza dönemler birleşince verilir).
+    floor: ilk yılın puanı bunun altındaysa deneme orada biter ("elendi")."""
+    first, stop = {}, start + QUICK - 1
+
+    def hopeless(e) -> bool:
+        first.update(measure(e.equity_curve, m, start, stop, e.trades))
+        return first["skor"] < floor
+    quick = floor is not None and p["strategy_name"] != "takim"
+    e = play(p, m, start, end, pool, cost=cost, check=(stop, hopeless) if quick else None)
+    if first and first["skor"] < floor:
+        return {**first, "ilk": first["skor"], "haftalik": [], "elendi": True}
     r = measure(e.equity_curve, m, start, end, e.trades)
     if strict and too_few(len(e.trades), end - start):
         r["skor"] = round(r["skor"] - 20, 2)  # çok az işlemle gelen sonuç kanıt sayılmaz
+    if first:
+        r["ilk"] = first["skor"]
     if with_trades:
         r["islemler"] = [[t.symbol, t.opened_at, t.closed_at, round(t.pnl / (t.entry_price * t.qty) * 100, 2),
                           t.reason.split(":")[0]] for t in e.trades if t.entry_price * t.qty > 0]

@@ -57,7 +57,7 @@
       </div>
       <div class="top-right">
         <div class="seg seg-sm" id="power" title="Bilgisayar kullanımı">
-          <button type="button" data-v="hafif">Hafif</button><button type="button" data-v="normal">Normal</button><button type="button" data-v="tam">Tam güç</button>
+          <button type="button" data-v="otomatik" title="Bilgisayar boştayken hızlanır, sen kullanırken yavaşlar">Otomatik</button><button type="button" data-v="hafif">Hafif</button><button type="button" data-v="normal">Normal</button><button type="button" data-v="tam">Tam güç</button>
         </div>
         <span class="status" id="labDot"><i></i><span id="labText">Hazırlanıyor</span></span>
         <button class="switch" id="labSwitch" role="switch" aria-checked="false" aria-label="Öğrenme modu"><i></i></button>
@@ -82,6 +82,14 @@
         <div class="kpi"><div class="kpi-label">Sınava giren</div><div class="kpi-value" id="kExams">0</div><div class="kpi-sub" id="kExamsSub"></div></div>
         <div class="kpi"><div class="kpi-label">Öndeki ayar</div><div class="kpi-value" id="kLead">—</div><div class="kpi-sub" id="kLeadSub"></div></div>
         <div class="kpi"><div class="kpi-label">Güvenilir ayar</div><div class="kpi-value" id="kWinner">Henüz yok</div><div class="kpi-sub" id="kWinnerSub"></div></div>
+      </div>
+      <div class="card">
+        <div class="card-head"><h3>Yöntemler yarışıyor</h3><span class="muted small">İyi sonuç çıkaran yöntem daha çok deneme hakkı alır</span></div>
+        <div class="scroll"><table class="table" id="methodTable"><thead><tr><th>Yöntem</th><th>Deneme payı</th><th>Denenen</th><th>Eğitimde en iyi puan</th><th>Sınavda en çok geçtiği test</th></tr></thead><tbody></tbody></table></div>
+      </div>
+      <div class="card">
+        <div class="card-head"><h3>Öğrenme günlüğü</h3><button class="btn btn-ghost btn-sm hidden" id="diaryMore">Eski turlar</button></div>
+        <div id="diary"></div>
       </div>
       <div class="card">
         <div class="card-head"><h3>Şampiyonlar</h3><span class="muted small" id="champHint"></span></div>
@@ -113,13 +121,15 @@
     <!-- NE ÖĞRENDİK -->
     <section class="view hidden" id="view-learn">
       <div class="card"><div class="card-head"><h3>Kısaca</h3></div><ul class="notes" id="lessonNotes"></ul></div>
-      <div class="card"><div class="card-head"><h3>Hangi ayar işe yarıyor?</h3><span class="muted small">Ortanca puan: yüksek olan daha iyi, USDT'de beklemek yaklaşık 0</span></div>
+      <div class="card"><div class="card-head"><h3>Hangi ayar işe yarıyor?</h3><span class="muted small">O ayarla denenenlerin yüzde kaçı en iyi beşte bire girdi. Çizgi: şansla beklenen %20</span></div>
         <div id="effects" class="effects"></div></div>
       <div class="grid-2 even">
         <div class="card"><div class="card-head"><h3>Piyasa türü ve yıl</h3></div><div id="gMarket"></div></div>
         <div class="card"><div class="card-head"><h3>Coinler</h3></div><div id="gCoin"></div></div>
         <div class="card"><div class="card-head"><h3>Nasıl sattı?</h3></div><div id="gExit"></div></div>
         <div class="card"><div class="card-head"><h3>Haberden sonraki 7 gün</h3><span class="muted small">BTC, dolar bazında</span></div><div id="gNews"></div></div>
+      </div>
+      <div class="card"><div class="card-head"><h3>Başlıklardaki kelimelerden sonra BTC</h3><span class="muted small">Sonraki 7 gün, dolar bazında</span></div><div id="gWords"></div>
       </div>
     </section>
 
@@ -138,8 +148,10 @@
       <div class="grid-2 even">
         <div class="card"><div class="card-head"><h3>Veri seti</h3><button class="btn btn-ghost btn-sm" id="openData">Klasörü aç</button></div><div class="params" id="dataBox"></div></div>
         <div class="card"><div class="card-head"><h3>Haber verisi</h3></div><div class="params" id="newsBox"></div><div class="small muted" id="newsErr"></div>
-          <p class="muted small">Kaynaklar: Binance ve Binance TR (fiyat), <a href="https://www.gdeltproject.org" target="_blank" rel="noopener">The GDELT Project</a> (haber tonu), Alternative.me (korku ve açgözlülük endeksi), haber siteleri.</p></div>
+          <p class="muted small">Kaynaklar: Binance ve Binance TR (fiyat), <a href="https://www.gdeltproject.org" target="_blank" rel="noopener">The GDELT Project</a> (haber tonu, konular ve başlıklar), Yahoo Finance (borsa, dolar, altın, faiz), Alternative.me (korku ve açgözlülük endeksi), haber siteleri.</p></div>
       </div>
+      <div class="card"><div class="card-head"><h3>Dış kaynaklar</h3><span class="muted small">Kural kuran ve öğrenen botlar bunları da görür</span></div>
+        <div class="scroll"><table class="table" id="sourceTable"><thead><tr><th>Kaynak</th><th>Gün</th><th>İlk gün</th><th>Son gün</th></tr></thead><tbody></tbody></table></div></div>
       <div class="card"><div class="card-head"><h3>Raporlar</h3><div class="row"><button class="btn btn-ghost btn-sm" id="openLab">Klasörü aç</button><button class="btn btn-gold btn-sm" id="labZip">Claude için paket hazırla</button></div></div>
         <p class="muted">Günlük ve haftalık raporlar kendiliğinden yazılır. Okumak için birine tıkla. "Claude için paket hazırla" bütün ayrıntılı verileri tek dosyada toplar, sohbete sürükleyip incelememi isteyebilirsin.</p>
         <div id="reportList" class="chips"></div>

@@ -3,11 +3,13 @@
 Uygulama ile yalnızca dosya üzerinden konuşur (reports/ogrenme_1.4):
   kontrol.json  uygulama yazar: açık mı, bilgisayar kullanımı
   dur           uygulama yazar: süreç kendini düzgünce kapatır
+  "otomatik" güç, bilgisayar boştayken hızlanır, kullanılırken yavaşlar
   ekran.json    bu süreç yazar: arayüzde görünen her şey
 Ayarlar sekmesindeki settings.json hiç okunmaz ve yazılmaz.
 
 Her şey diske yazıldığı için süreç nerede durursa oradan sürer: inen aylar, denenen ayarlar, yarım kalan sınav.
-Canlı lig (lig.py) 1.7'ye kadar kapalıdır, buradan çağrılmaz.
+İndirme işleri ayrı iş parçacığındadır (toplayici.py); yeni bilgiler tur başında devreye girer, böylece aynı turdaki
+bütün ayarlar aynı verilerle yarışır. Canlı lig (lig.py) 1.7'ye kadar kapalıdır, buradan çağrılmaz.
 """
 
 from __future__ import annotations
@@ -20,15 +22,24 @@ import threading
 import time
 import traceback
 
-from . import bot, rapor, turnuva
-from .bot import DAY, Market
+from typing import Callable, Iterator
+
+from . import bot, model, rapor, turnuva
+from .bot import Market
 from .haber import NewsData
+from .kaynak import Kaynaklar
+from .toplayici import Toplayici
 from .veri import Dataset, read_json, screen_path, write_json
 
 log = logging.getLogger("moneyprint.lab")
 
-POWER = {"hafif": (1, 0.3), "normal": (1, 1.0), "tam": (0, 1.0)}  # (kaç işlem, çalışma oranı); 0 = çekirdeğe göre
-NEWS_EVERY = 1800
+# (kaç yardımcı süreç, çalışma oranı); 0 = çekirdeğe ve boş belleğe göre
+POWER = {"otomatik": (0, 1.0), "hafif": (1, 0.3), "normal": (1, 1.0), "tam": (0, 1.0)}
+MAX_WORKERS = 8
+WORKER_GB = 1.3
+IDLE_AFTER = 180  # bu kadar saniye klavye/fareye dokunulmadıysa bilgisayar boşta sayılır
+SLICE = 20.0  # denemeler bu kadar saniyelik dilimlerle yürür, aralarda ekran ve veri işleri yapılır
+INFO_EVERY = 1800
 DATA_EVERY = 24 * 3600
 
 _M: dict[str, Market] = {}
@@ -39,15 +50,28 @@ def reports_dir(folder: str) -> str:
     return os.path.join(folder, "reports", "ogrenme_1.4")
 
 
+def local_path(folder: str, name: str) -> str:
+    """OneDrive'a yüklenmesi gerekmeyen, yeniden üretilebilen dosyalar."""
+    return os.path.join(os.path.dirname(screen_path(folder)), name)
+
+
 def build_market(folder: str) -> dict[str, Market]:
     """{"tr": ..., "kuresel": ...}; küresel bölüm tamamen inmediyse yalnızca "tr"."""
-    moods, out = NewsData(folder).moods(), {}
+    info, out = read_json(local_path(folder, "bilgi.json"), {}), {}
     for name in ("tr", "kuresel"):
         ds = Dataset(folder, market=name)
         if ds.ready():
             candles = ds.load()
-            out[name] = Market(candles, ds.full_universe(candles), moods)
+            out[name] = Market(candles, ds.full_universe(candles))
+    attach(out, info, folder)
     return out
+
+
+def attach(mk: dict[str, Market], info: dict, folder: str) -> None:
+    pool = turnuva.pools(mk["tr"].first_month)[0] if "tr" in mk else frozenset()
+    for m in mk.values():
+        m.refresh_moods(info.get("filtre"))
+        m.attach(info.get("seri"), pool, local_path(folder, "tahmin"))
 
 
 def _init_child(folder: str) -> None:
@@ -65,8 +89,8 @@ def _init_child(folder: str) -> None:
     _POOLS = turnuva.pools(_M["tr"].first_month)
 
 
-def _child_trial(p: dict) -> dict:
-    return bot.evaluate(p, _M["tr"], *turnuva.ELEME, pool=_POOLS[0])
+def _child_trial(p: dict, floor: float) -> dict:
+    return bot.evaluate(p, _M["tr"], *turnuva.ELEME, pool=_POOLS[0], floor=floor)
 
 
 def _child_job(p: dict, kind: str, plan: dict) -> dict:
@@ -92,6 +116,46 @@ def lower_priority() -> None:
         pass
 
 
+def user_active() -> bool:
+    """Son üç dakikada klavye ya da fare kullanıldı mı? (yalnızca Windows'ta bilinir)"""
+    if os.name != "nt":
+        return False
+    try:
+        import ctypes
+
+        class Info(ctypes.Structure):
+            _fields_ = [("size", ctypes.c_uint), ("tick", ctypes.c_uint)]
+        x = Info(ctypes.sizeof(Info), 0)
+        if not ctypes.windll.user32.GetLastInputInfo(ctypes.byref(x)):
+            return False
+        now = ctypes.windll.kernel32.GetTickCount() & 0xFFFFFFFF
+        return ((now - x.tick) & 0xFFFFFFFF) / 1000 < IDLE_AFTER
+    except Exception:  # noqa: BLE001 - bilinmiyorsa boşta sayılır, öncelik zaten düşük
+        return False
+
+
+def free_gb() -> float:
+    try:
+        if os.name == "nt":
+            import ctypes
+
+            class Mem(ctypes.Structure):
+                _fields_ = [("size", ctypes.c_ulong), ("load", ctypes.c_ulong), *(
+                    (k, ctypes.c_ulonglong) for k in ("total", "free", "tp", "fp", "tv", "fv", "ext"))]
+            x = Mem()
+            x.size = ctypes.sizeof(Mem)
+            return x.free / 2**30 if ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(x)) else 8.0
+        with open("/proc/meminfo", encoding="ascii") as f:
+            return next(int(line.split()[1]) for line in f if line.startswith("MemAvailable")) / 2**20
+    except Exception:  # noqa: BLE001
+        return 8.0
+
+
+def worker_count(cores: int, memory: float) -> int:
+    """Bir çekirdek ve 2 GB bellek her zaman bilgisayara kalır."""
+    return max(1, min(MAX_WORKERS, cores - 1, int((memory - 2) / WORKER_GB)))
+
+
 class ParentWatch:
     """Uygulama kapanır ya da çökerse öğrenme süreci de kapanır (arkada yetim süreç kalmaz)."""
 
@@ -115,7 +179,8 @@ class ParentWatch:
 
 
 class Lab:
-    def __init__(self, folder: str, parent: int = 0, client=None, news: NewsData | None = None):
+    def __init__(self, folder: str, parent: int = 0, client=None, news: NewsData | None = None,
+                 sources: Kaynaklar | None = None):
         self.folder = folder
         self.dir = reports_dir(folder)
         os.makedirs(self.dir, exist_ok=True)
@@ -123,20 +188,20 @@ class Lab:
         self.client = client
         self.data = Dataset(folder)
         self.world = Dataset(folder, market="kuresel")
-        self.news = news or NewsData(folder)
+        self.collector = Toplayici(folder, news, sources)
         self.t = turnuva.Tournament(folder)
         self.mk: dict[str, Market] = {}
         self.pool: cf.ProcessPoolExecutor | None = None
         self.pool_size = 0
         self.busy = {"is": "başlıyor", "yuzde": None}
-        self.last = {"haber": 0.0, "ekran": 0.0, "veri_dene": 0.0, "kuresel_dene": 0.0}
+        self.last = {"bilgi": 0.0, "ekran": 0.0, "veri_dene": 0.0, "kuresel_dene": 0.0}
         self.extra = read_json(self._p("ekstra.json"), {"gun": "", "hafta": ""})
         self.speed: list[float] = []
         self._lessons: tuple[int, dict] | None = None
-        self._news_items: list[dict] = []
+        self._info: tuple[int, int, frozenset] = (-1, -1, frozenset())  # (toplayıcı sürümü, tur, seri adları)
+        self._queue: list[dict] = []
         self._exam = self.t.last_exam()
         self._data_summary = self._data_state()
-        self._news_summary = self.news.summary()
         self._refs: dict[str, list] = read_json(self._p("kiyas_egrileri.json"), {})
 
     @property
@@ -151,8 +216,8 @@ class Lab:
         return os.path.exists(self._p("dur")) or not self.watch.alive()
 
     def power(self) -> str:
-        p = read_json(self._p("kontrol.json"), {}).get("guc", "normal")
-        return p if p in POWER else "normal"
+        p = read_json(self._p("kontrol.json"), {}).get("guc", "otomatik")
+        return p if p in POWER else "otomatik"
 
     def pause(self, seconds: float) -> None:
         end = time.time() + seconds
@@ -195,44 +260,40 @@ class Lab:
         if (fresh or self.m is None) and self.data.ready():
             self.reload()
 
-    def sync_news_history(self) -> None:
-        """Haber geçmişini adım adım indirir; her çağrıda en çok bir istek, öğrenme beklemez."""
-        ready = self.news.sync_history()
-        self._news_summary = self.news.summary()
-        if ready:
-            self.set_moods()
-
-    def set_moods(self) -> None:
-        for m in self.mk.values():
-            m.refresh_moods(self.news.moods())
+    def sync_info(self) -> None:
+        """Toplayıcının getirdiği yeni bilgileri tur başında devreye alır. Yepyeni bir seri geldiyse tur beklenmez."""
+        c = self.collector
+        no, now = self.t.state["no"], time.time()
+        if c.version == self._info[0] or no == self._info[1] and now - self.last["bilgi"] < INFO_EVERY:
+            return
+        snap, version = c.snapshot(), c.version
+        names = frozenset(snap["seri"]) | frozenset(snap["filtre"])
+        if no == self._info[1] and names <= self._info[2]:
+            return
+        self.last["bilgi"], self._info = now, (version, no, names)
+        write_json(local_path(self.folder, "bilgi.json"), snap)
+        attach(self.mk, snap, self.folder)
         self._lessons = None
-        self.close_pool()  # yardımcı süreçler yeni filtreleri diskten yeniden okur
+        self.close_pool()  # yardımcı süreçler yeni bilgileri diskten okur
 
     def reload(self) -> None:
         self.status("Veri belleğe yükleniyor", None, True)
-        self.news.sync_funding()
+        self.close_pool()
         self.mk = build_market(self.folder)
         self.pools = turnuva.pools(self.m.first_month)
+        model.clean_cache(local_path(self.folder, "tahmin"), {m.tahmin.stamp for m in self.mk.values()})
         self._lessons = None
-        self.close_pool()
+        self.collector.symbols = self.data.symbols
+        self.collector.btc = [(c.close_time, c.close / self.m.usd(c.close_time)) for c in self.m.candles["1d"].get("BTC_TRY", [])]
 
     def moods(self):
         return [k for k in self.m.mood]
 
-    def news_tick(self) -> None:
-        if time.time() - self.last["haber"] < NEWS_EVERY:
-            return
-        self.last["haber"] = time.time()
-        try:
-            self._news_items = self.news.collect(self.data.symbols)
-        except Exception as exc:  # noqa: BLE001
-            log.warning("Haberler toplanamadı: %s", exc)
-        self._news_summary = self.news.summary()
-
     # --- eleme ve sınav --------------------------------------------------------------------
     def _executor(self) -> cf.ProcessPoolExecutor | None:
-        """"Tam güç"te çekirdeklerin yarısı (en fazla 4) ayrı süreçte çalışır."""
-        want = min(4, max(1, (os.cpu_count() or 2) // 2)) if POWER[self.power()][0] == 0 else 1
+        want = 1
+        if POWER[self.power()][0] == 0:  # boş bellek yalnızca havuz kurulurken sorulur, çalışırken havuzun kendisi de yer
+            want = self.pool_size if self.pool_size > 1 else worker_count(os.cpu_count() or 2, free_gb())
         if want != self.pool_size:
             self.close_pool()
             if want > 1:
@@ -240,57 +301,100 @@ class Lab:
             self.pool_size = want
         return self.pool
 
+    def width(self) -> int:
+        """Aynı anda kaç iş verilsin: "otomatik"te bilgisayar kullanılırken çekirdeklerin dörtte biri."""
+        if self.power() == "otomatik" and user_active():
+            return max(1, self.pool_size // 4)
+        return self.pool_size + 2  # iki iş yedekte bekler, süreçler boş kalmaz
+
+    def pump(self, source: Callable[[], tuple | None], local: Callable) -> Iterator[tuple]:
+        """source'tan gelen (iş, fonksiyon, argümanlar) üçlülerini paralel yapar, bittikçe (iş, sonuç) verir.
+        source None dönünce eldekiler bitirilir. local(iş): yardımcı süreç yokken aynı işi burada yapar."""
+        ex = self._executor()
+        if ex is None:
+            while not self.stopping() and (x := source()):
+                t0 = time.time()
+                yield x[0], local(x[0])
+                duty = POWER[self.power()][1]
+                if duty < 1:
+                    self.pause((time.time() - t0) * (1 / duty - 1))
+            return
+        flight: dict[cf.Future, object] = {}
+        while True:
+            width = self.width()
+            while len(flight) < width and (x := source()):
+                flight[ex.submit(x[1], *x[2])] = x[0]
+            if not flight:
+                return
+            for f in cf.wait(flight, timeout=1, return_when=cf.FIRST_COMPLETED).done:
+                yield flight.pop(f), f.result()
+            if self.stopping():
+                for f in flight:
+                    f.cancel()
+                return
+
     def close_pool(self) -> None:
         if self.pool:
             self.pool.shutdown(wait=True, cancel_futures=True)
         self.pool, self.pool_size = None, 0
 
     def trial_batch(self) -> None:
-        ex = self._executor()
-        n = self.pool_size * 4 if ex else 1
-        ps = self.t.next_candidates(min(n, self.t.pending), self.moods())
-        if not ps:
-            self.pause(5)
-            return
-        t0 = time.time()
-        if ex:
-            futures = [(p, ex.submit(_child_trial, p)) for p in ps]
-            for p, f in futures:
-                self.t.add(p, f.result())
-        else:
-            for p in ps:
-                self.t.add(p, bot.evaluate(p, self.m, *turnuva.ELEME, pool=self.pools[0]))
-        took = time.time() - t0
-        duty = POWER[self.power()][1]
-        if duty < 1:
-            self.pause(took * (1 / duty - 1))
-        self.speed = (self.speed + [(time.time() - t0) / len(ps)])[-50:]
+        t0, n = time.time(), 0
+        out = 0  # verilmiş ama bitmemiş
+
+        def source() -> tuple | None:
+            nonlocal out
+            if time.time() - t0 > SLICE or self.t.pending <= out:
+                return None
+            if not self._queue:
+                self._queue = self.t.next_candidates(min(8, self.t.pending - out), self.moods(), self.m.infos())
+                if not self._queue:
+                    return None
+            p = self._queue.pop()
+            floor = self.t.floor(p)
+            out += 1
+            return (p, floor), _child_trial, (p, floor)
+
         goal = self.t.state["hedef"]
-        self.status(f"Tur {self.t.state['no']}: ayarlar yarışıyor", len(self.t.trials) / goal * 100)
+        for (p, _), r in self.pump(source, lambda x: bot.evaluate(
+                x[0], self.m, *turnuva.ELEME, pool=self.pools[0], floor=x[1])):
+            self.t.add(p, r)
+            out -= 1
+            n += 1
+            self.status(f"Tur {self.t.state['no']}: ayarlar yarışıyor", len(self.t.trials) / goal * 100)
+        if n:
+            self.speed = (self.speed + [(time.time() - t0) / n])[-15:]
+        elif not self.stopping():
+            self.pause(5)
 
     def exam(self) -> bool:
-        plan, results = self.t.plan(self.m.archive_end, "kuresel" in self.mk, self.moods())
+        plan, results = self.t.plan(self.m.archive_end, "kuresel" in self.mk, self.moods(), self.m.infos())
+        if not plan["adaylar"]:
+            log.info("Tur %d: sınava girecek yeni davranışlı ayar yok, yeni tur başlıyor", plan["no"])
+            self.t.close_round(None)
+            self._lessons = None
+            return True
         if results:
             log.info("Yarım kalan sınav %d sürüyor: %d sonuç hazır", plan["no"], len(results))
-        ex = self._executor()
         jobs = self.t.exam_jobs(plan)
         todo = [j for j in jobs if j[0] not in results]
-        done, saved, n = len(jobs) - len(todo), time.time(), len(plan["adaylar"])
+        saved, n = time.time(), len(plan["adaylar"])
         self.t.save_partial(plan, results)  # dönemler çekildi: kapat-aç ile yeniden kura çekilemez
-        futures = [(j, ex.submit(_child_job, j[1], j[2], plan)) for j in todo] if ex else [(j, None) for j in todo]
-        for i, (j, f) in enumerate(futures):
-            if self.stopping():
-                for _, g in futures[i:]:
-                    if g:
-                        g.cancel()
-                self.t.save_partial(plan, results)
-                return False
-            results[j[0]] = f.result() if f else turnuva.run_job(self.mk, j[1], j[2], plan, *self.pools)
+        rest = iter(todo)
+
+        def source() -> tuple | None:
+            j = next(rest, None)
+            return j and (j, _child_job, (j[1], j[2], plan))
+        for j, r in self.pump(source, lambda j: turnuva.run_job(self.mk, j[1], j[2], plan, *self.pools)):
+            results[j[0]] = r
             if time.time() - saved > 45:
                 self.t.save_partial(plan, results)
                 saved = time.time()
-            self.status(f"Sınav {plan['no']}: {n} aday, zamanı belirsiz dönemlerde ({done + i + 1}/{len(jobs)})",
-                        (done + i + 1) / len(jobs) * 100)
+            self.status(f"Sınav {plan['no']}: {n} aday, zamanı belirsiz dönemlerde ({len(results)}/{len(jobs)})",
+                        len(results) / len(jobs) * 100)
+        if len(results) < len(jobs):
+            self.t.save_partial(plan, results)
+            return False
         self.t.save_partial(plan, results)
         self.status("Sınav değerlendiriliyor", None, True)
         exam = self.t.grade(plan, results, self.mk)
@@ -319,37 +423,53 @@ class Lab:
         n = len(self.t.trials)
         if self._lessons and (n - self._lessons[0] < 50):
             return self._lessons[1]
-        groups, study = {}, []
-        if self.m:
-            groups = self._exam["gruplar"] if self._exam else {}
-            study = self.news.study([(c.close_time, c.close / self.m.usd(c.close_time))
-                                     for c in self.m.candles["1d"].get("BTC_TRY", [])])
+        groups = self._exam["gruplar"] if self.m and self._exam else {}
+        study = self.collector.study
         les, total = self.t.lessons(), self.t.total
         out = {"ayarlar": [{**x, "etiket": rapor.label(x["ayar"]),
                             "degerler": [{**r, "etiket": rapor.value(x["ayar"], r["deger"])} for r in x["degerler"]]}
                            for x in les],
-               "gruplar": groups, "haber": study, "notlar": rapor.notes(les, groups, self._exam, study, total)}
+               "gruplar": groups, "haber": study, "kelimeler": self.collector.words, "notlar": rapor.notes(les, groups, self._exam, study, total)}
         self._lessons = (n, out)
         return out
 
     def screen(self) -> dict:
         s, ex = self.t.state, self._exam
         speed = sum(self.speed) / len(self.speed) if self.speed else None
-        top = sorted(self.t.trials.values(), key=lambda t: -t["skor"])[:10]
+        top = sorted((t for t in self.t.trials.values() if not t.get("elendi")), key=lambda t: -t["skor"])[:10]
         return {
-            "surum": 2, "ts": int(time.time()), "is": self.busy, "guc": self.power(),
-            "veri": self._data_summary, "haber": {**self._news_summary, "liste": self._news_items[:30]},
+            "surum": 3, "ts": int(time.time()), "is": self.busy, "guc": self.power(),
+            "veri": self._data_summary, "haber": {**self.collector.summary, "liste": self.collector.items[:30]},
+            "kaynaklar": self.collector.source_rows,
             "sezon": {"no": s["no"], "deneme": self.t.total, "sezonda": len(self.t.trials), "hedef": s["hedef"],
                       "sn_deneme": round(speed, 2) if speed else None,
                       "kalan_sn": round(self.t.pending * speed) if speed else None,
+                      "erken": sum(bool(t.get("elendi")) for t in self.t.trials.values()),
+                      "paralel": min(self.pool_size, self.width()) if self.pool else 1,
                       "en_iyi": [{k: t[k] for k in ("id", "p", *turnuva.RESULT_COLS)} for t in top]},
-            "sinav": {k: v for k, v in ex.items() if k not in ("islemler", "gruplar")} if ex else None,
-            "turlar": s["sinavlar"][-12:], "sinav_sayisi": len(s["sinavlar"]), "sinanan": len(s["sinanan"]),
+            "yontemler": self.methods(), "gunce": rapor.diary(s["gunce"][-20:]), "sezgi": s.get("sezgi"),
+            "sinav": {k: v for k, v in ex.items() if k not in ("islemler", "gruplar", "aile")} if ex else None,
+            "turlar": s["sinavlar"][-12:], "sinav_sayisi": len(s["sinavlar"]), "sinanan": len(s["sinanan"]), "aile": len(self.t.family),
             "testler": turnuva.TESTS, "sampiyonlar": self.t.champions, "kiyaslar": self._refs,
             "kasa": {"acilis": len(self.t.vault["acilis"]), "gecen": sum(x["gecti"] for x in self.t.vault["acilis"])},
-            "dersler": self.lessons(), "etiketler": {"ad": rapor.LABELS, "deger": rapor.VALUES},
+            "dersler": self.lessons(), "etiketler": {"ad": rapor.LABELS, "deger": rapor.VALUES,
+                                                          "bilgi": {n: rapor.value("kural.al", n) for n in self.m.infos()} if self.m else {}},
             "raporlar": self._report_list(),
         }
+
+    def methods(self) -> list[dict]:
+        """Yöntemlerin karnesi: denemelerden aldıkları pay ve şimdiye kadarki sonuçları."""
+        now: dict[str, int] = {}
+        for t in self.t.trials.values():
+            now[t["p"]["strategy_name"]] = now.get(t["p"]["strategy_name"], 0) + 1
+        out = []
+        for m, share in self.t.shares().items():
+            x = self.t.state["yontem"].get(m, {})
+            out.append({"ad": m, "etiket": rapor.VALUES["strategy_name"][m], "aciklama": rapor.METHODS[m], "pay": round(share * 100, 1),
+                        "deneme": x.get("toplam", 0) + now.get(m, 0), "en_iyi": x.get("en_iyi"),
+                        "basari": round(x["iyi"] / x["n"] * 100, 1) if x.get("n", 0) >= 20 else None,
+                        "sinav": x.get("sinav", 0), "en_not": x.get("en_not")})
+        return sorted(out, key=lambda x: -x["pay"])
 
     def _report_list(self) -> list[str]:
         out = []
@@ -387,8 +507,7 @@ class Lab:
             self.status("Veri indirilemedi, birazdan yeniden denenecek", None, True)
             self.pause(30)
             return
-        self.news_tick()
-        self.sync_news_history()
+        self.sync_info()
         if self.stopping():
             return
         self.reports()
@@ -399,6 +518,7 @@ class Lab:
 
     def run(self) -> None:
         errors = 0
+        self.collector.start()
         try:
             while not self.stopping():
                 try:
@@ -411,6 +531,7 @@ class Lab:
                     self.status(f"Hata, yeniden denenecek: {exc}", None, True)
                     self.pause(min(300, 10 * errors))
         finally:
+            self.collector.stop()
             self.close_pool()
             self.t.flush()
             self.status("Kapalı", None, True)
