@@ -91,7 +91,8 @@ def _selftest(window, api, path: str) -> None:
         result["ok"] = (titles == ["Ne öğrendik", "Sınav", "Karşılaştır", "Veri ve raporlar", "Canlı lig"]
                         and result["version"] != "v…" and result["surec"] and result["mini"])
     except Exception as exc:  # noqa: BLE001
-        result["error"] = str(exc)
+        import traceback
+        result.update(error=str(exc), iz=traceback.format_exc()[-1500:])
     with open(path, "w", encoding="utf-8") as f:
         json.dump(result, f)
     api.quit()
@@ -116,6 +117,8 @@ def main() -> None:
     from moneyprint import __version__
     from moneyprint.app.api import Api
 
+    if sys.stderr is not None and hasattr(sys.stderr, "reconfigure"):
+        sys.stderr.reconfigure(encoding="utf-8", errors="replace")  # Türkçe günlük satırı cp1252'de hata vermesin
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
     api = Api()
     window = webview.create_window(
