@@ -9,6 +9,7 @@ from __future__ import annotations
 import bisect
 import collections
 import dataclasses
+import functools
 import hashlib
 import json
 import random
@@ -29,6 +30,7 @@ FEE = 0.001
 SLIPPAGE = 0.0015  # küçük TRY paritelerinde fiyat kayması; 1.3'teki %0,05 fazla iyimserdi
 DELIST = 3 * DAY
 MIN_TRADES = 15
+EXTRA_MOODS = ("haber", "korku", "fonlama")  # mumlardan değil dış kaynaktan gelen filtreler
 
 COMMON = {
     "interval": ["1d", "4h"],
@@ -41,7 +43,7 @@ COMMON = {
     "take_profit_atr": [3.0, 5.0, 8.0, 1000.0, 1000.0],
     "trailing_atr": [0.0, 0.0, 2.0, 3.0, 5.0],
     "vol_target": [0.0, 0.0, 0.03, 0.05],
-    "market_filter": ["yok", "yok", "btc50", "btc200", "genislik", "haber", "korku"],
+    "market_filter": ["yok", "yok", "btc50", "btc200", "genislik", "haber", "korku", "fonlama"],
     "max_dd_pct": [0.0, 0.0, 0.10, 0.20],
     "cooldown_candles": [0, 3, 8],
 }
@@ -124,6 +126,13 @@ def neighbors(p: dict, rng: random.Random, n: int, moods: Iterable[str] | None =
     return rng.sample(items, min(n, len(items)))
 
 
+def cross(a: dict, b: dict, rng: random.Random) -> dict | None:
+    """İki iyi botun karışımı: her ayar birinden gelir. Strateji a'nınkidir, b'den yalnızca ortak ayarlar alınır."""
+    p = {k: (b[k] if k in b and (k in COMMON or a["strategy_name"] == b["strategy_name"]) and rng.random() < 0.5 else v)
+         for k, v in a.items()}
+    return p if valid(p) and p != a and p != b else None
+
+
 def to_settings(p: dict, capital: float = CAPITAL) -> Settings:
     names = {f.name for f in dataclasses.fields(Settings)}
     slots = min(2 if p["coin_secim"] == "btc_eth" else p["coin_k"], p["max_pos"])
@@ -139,7 +148,12 @@ def base_symbol(sym: str) -> str:
 
 
 def quarter(ts: int) -> str:
-    t = time.gmtime(ts / 1000)
+    return _quarter(ts // DAY)
+
+
+@functools.lru_cache(maxsize=None)
+def _quarter(day: int) -> str:
+    t = time.gmtime(day * 86400)
     return f"{t.tm_year}Q{(t.tm_mon - 1) // 3 + 1}"
 
 
@@ -155,6 +169,7 @@ class Market:
         self.usd_vals = [c.close for c in self.cash["1d"]]
         self._cache: collections.OrderedDict = collections.OrderedDict()
         self._allowed: dict = {}
+        self._atrs: dict[str, dict] = {}
         self._quarters = sorted(universe)
         self.first_month = {}
         for k, v in self.candles["1d"].items():
@@ -243,9 +258,17 @@ class Market:
     def good_mood(self, name: str, ts: int) -> bool:
         days, ok = self.mood[name]
         i = bisect.bisect_right(days, ts) - 1
+        if name in EXTRA_MOODS and (i < 0 or ts - days[i] > 45 * DAY):
+            return True  # o tarihte bu veri yok: filtre karışmaz
         return ok[i] if i >= 0 else False
 
     # --- gösterge önbelleği --------------------------------------------------------------
+    def atrs(self, interval: str) -> dict:
+        d = self._atrs.setdefault(interval, {})
+        if len(d) > 200_000:  # bellek sınırı
+            d.clear()
+        return d
+
     def prepare(self, interval: str):
         def fn(strategy, sym, candles):
             s = strategy.s
@@ -254,7 +277,7 @@ class Market:
                 "random": (s.random_seed,)}.get(s.strategy_name, ()))
             if sig not in self._cache:
                 self._cache[sig] = strategy.prepare(candles)
-                if len(self._cache) > 500:
+                if len(self._cache) > 60:  # fazlası hız kazandırmıyor, süreç başına yüzlerce MB yiyor
                     self._cache.popitem(last=False)
             else:
                 self._cache.move_to_end(sig)
@@ -273,12 +296,18 @@ def play(p: dict, m: Market, start: int, end: int, pool: frozenset | None = None
     if s.cash_usdt and m.cash[iv]:
         data[CASH_SYMBOL] = m.cash[iv]
 
+    base = {sym: base_symbol(sym) for sym in data}
+    now, coins = -1, frozenset()
+
     def allow(sym: str, ts: int) -> bool:
-        return (base_symbol(sym) in m.coins_at(ts, k, pool, how) and (mood == "yok" or m.good_mood(mood, ts))
-                and (news_ok is None or news_ok(base_symbol(sym), ts)))
+        nonlocal now, coins
+        if ts != now:  # aynı anda bütün coinler için tek sorgu
+            now = ts
+            coins = m.coins_at(ts, k, pool, how) if mood == "yok" or m.good_mood(mood, ts) else frozenset()
+        return base[sym] in coins and (news_ok is None or news_ok(base[sym], ts))
 
     return run_backtest(s, data, start_ts=start, end_ts=end, slippage=SLIPPAGE * cost, allow=allow,
-                        prepare=m.prepare(iv), close_end=close_end, delist_ms=DELIST)
+                        prepare=m.prepare(iv), close_end=close_end, delist_ms=DELIST, atr_cache=m.atrs(iv))
 
 
 # --- eğri ve puan ----------------------------------------------------------------------
@@ -337,15 +366,33 @@ def measure(curve, m: Market, start: int, end: int, trades: Iterable = ()) -> di
 
 
 def evaluate(p: dict, m: Market, start: int, end: int, pool: frozenset | None = None, with_trades: bool = False,
-             cost: float = 1.0) -> dict:
+             cost: float = 1.0, strict: bool = True) -> dict:
+    """strict=False: kısa bir sınav döneminde az işlem cezalandırılmaz (ceza dönemler birleşince verilir)."""
     e = play(p, m, start, end, pool, cost=cost)
     r = measure(e.equity_curve, m, start, end, e.trades)
-    if len(e.trades) < MIN_TRADES * (end - start) / (365.25 * DAY) / 3:
+    if strict and too_few(len(e.trades), end - start):
         r["skor"] = round(r["skor"] - 20, 2)  # çok az işlemle gelen sonuç kanıt sayılmaz
     if with_trades:
         r["islemler"] = [[t.symbol, t.opened_at, t.closed_at, round(t.pnl / (t.entry_price * t.qty) * 100, 2),
                           t.reason.split(":")[0]] for t in e.trades if t.entry_price * t.qty > 0]
     return r
+
+
+def too_few(trades: int, span: int) -> bool:
+    return trades < MIN_TRADES * span / (365.25 * DAY) / 3
+
+
+def merge(rs: list[dict], span: int = 0) -> dict:
+    """Birbirinden ayrı dönemlerin sonuçları tek sonuç olur: puan ve getiri ortalama, düşüş en kötüsü."""
+    n = sum(r["islem"] for r in rs)
+    mean = {k: round(statistics.fmean([r[k] for r in rs]), 2)
+            for k in ("skor", "getiri_tl", "getiri_usd", "yillik_usd", "dusen_piyasa")}
+    if span and too_few(n, span):
+        mean["skor"] = round(mean["skor"] - 20, 2)
+    return {**mean, "dusus": max(r["dusus"] for r in rs), "islem": n,
+            "kazanma": round(sum(r["kazanma"] * r["islem"] for r in rs) / n, 1) if n else 0.0,
+            "donemler": [r["skor"] for r in rs], "haftalik": [x for r in rs for x in r["haftalik"]],
+            **({"islemler": [x for r in rs for x in r["islemler"]]} if all("islemler" in r for r in rs) else {})}
 
 
 def hold_curve(m: Market, symbols: Iterable[str], start: int, end: int) -> list[tuple[int, float]]:

@@ -47,6 +47,8 @@ jobs:
           --icon assets/logo.ico
           --add-data "moneyprint/app/web;moneyprint/app/web"
           --add-data "moneyprint/lab/evren.json;moneyprint/lab"
+          --add-data "moneyprint/lab/evren_kuresel.json;moneyprint/lab"
+          --add-data "moneyprint/lab/haber_gecmisi.csv;moneyprint/lab"
           --collect-submodules moneyprint
           MoneyPrint.pyw
       - name: Inno Setup

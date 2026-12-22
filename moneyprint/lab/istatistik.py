@@ -1,5 +1,8 @@
 """Şansla kazananı ayıklayan ölçüler (yalnızca standart kütüphane).
 
+- reality_check: White'ın Gerçeklik Testi (2000), blok bootstrap ile. Hiçbir deneme gerçekten iyi olmasaydı, birbirine
+  benzeyen bu kadar denemenin en iyisi ne kadar parlardı? Şans testi budur: DSR denemeleri bağımsız sayar, bizimkiler
+  aynı coinlerde oynadığı için çıtayı ölçülen değerin yaklaşık dörtte bir üstüne koyuyordu.
 - dsr: Deflated Sharpe Ratio (Bailey ve López de Prado, 2014). Çok sayıda denemenin en iyisi, becerisiz
   denemelerin beklenen en iyisinden gerçekten iyi mi? Deneme sayısı arttıkça çıta yükselir.
 - pbo: Probability of Backtest Overfitting, CSCV yöntemi (Bailey ve ark., 2017). Bir yarıda en iyi görünen ayar
@@ -10,7 +13,9 @@ from __future__ import annotations
 
 import itertools
 import math
+import random
 import statistics
+from operator import mul
 from statistics import NormalDist
 from typing import Sequence
 
@@ -53,6 +58,48 @@ def dsr(r: Sequence[float], n_trials: int, sharpe_var: float) -> float:
     if v <= 0:
         return 0.0
     return N01.cdf((sr - expected_max_sharpe(n_trials, sharpe_var)) * math.sqrt(len(r) - 1) / math.sqrt(v))
+
+
+def boot_max(trials: Sequence[Sequence[float]], boots: int = 200, block: int = 4, seed: int = 1) -> list[float]:
+    """Ortalaması sıfırlanmış denemelerin, haftaları blok blok yeniden çekilince ulaştığı en yüksek Sharpe'lar.
+
+    Aynı uzunluk ve tohumda haftalar hep aynı sırayla çekilir; bu yüzden farklı turların listeleri eleman eleman en
+    büyüğü alınarak birleştirilebilir ve sonuç bütün turlar bir arada hesaplanmış gibi olur.
+    """
+    if not trials:
+        return []
+    t = len(trials[0])
+    zs = []
+    for r in trials:
+        m, sd = statistics.fmean(r), statistics.pstdev(r)
+        if sd > 1e-9:
+            z = [(x - m) / sd for x in r]
+            zs.append((z, [x * x for x in z]))
+    rng, out = random.Random(seed), []
+    for _ in range(boots):
+        w, n = [0] * t, 0
+        while n < t:
+            i = rng.randrange(t)
+            for j in range(min(block, t - n)):
+                w[(i + j) % t] += 1
+            n += block
+        best = 0.0
+        for z, z2 in zs:
+            m = sum(map(mul, w, z)) / t
+            if m > 0:
+                v = sum(map(mul, w, z2)) / t - m * m
+                if v > 0:
+                    best = max(best, m / math.sqrt(v))
+        out.append(best)
+    return out
+
+
+def luck(r: Sequence[float], maxima: Sequence[float]) -> float:
+    """Bu Sharpe'ın yalnızca şansla ortaya çıkma olasılığı (0-1)."""
+    if not maxima:
+        return 1.0
+    sr = sharpe(r)
+    return (1 + sum(x >= sr for x in maxima)) / (len(maxima) + 1)
 
 
 def pbo(trials: Sequence[Sequence[float]], blocks: int = 10) -> float | None:

@@ -75,7 +75,7 @@ def _selftest(window, api, path: str) -> None:
     result = {"ok": False}
     try:
         result["yuklendi"] = _wait(lambda: window.evaluate_js("window.labReady === true"))
-        views = ["learn", "exam", "compare", "data", "league"]
+        views = ["learn", "exam", "compare", "data", "train"]
         titles = window.evaluate_js(json.dumps(views) + """.map((v) => {
             document.querySelector(`.nav-item[data-view=${v}]`).click();
             return document.querySelector("#viewTitle").textContent;
@@ -88,7 +88,7 @@ def _selftest(window, api, path: str) -> None:
         result["mini"] = _wait(lambda: api._mini.evaluate_js("window.miniReady === true"), 15)
         api.to_main()
         time.sleep(1)
-        result["ok"] = (titles == ["Ne öğrendik", "Sınav", "Karşılaştır", "Veri ve raporlar", "Canlı lig"]
+        result["ok"] = (titles == ["Ne öğrendik", "Sınav", "Karşılaştır", "Veri ve raporlar", "Eğitim"]
                         and result["version"] != "v…" and result["surec"] and result["mini"])
     except Exception as exc:  # noqa: BLE001
         import traceback

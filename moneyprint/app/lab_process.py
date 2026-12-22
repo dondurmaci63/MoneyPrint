@@ -125,8 +125,10 @@ class LabProcess:
     def mini(self) -> dict:
         s = self.screen()
         e = s["ekran"] or {}
-        rows = [r for r in (e.get("lig") or {}).get("tablo", []) if r["kaynak"] not in ("kıyas", "zar")]
+        if e.get("surum") != 2:  # güncellemeden hemen sonra eski sürümün dosyası
+            e = {}
+        rows = e.get("sampiyonlar") or []
         lead = rows[0] if rows else None
         return {"acik": s["acik"], "calisiyor": s["calisiyor"], "is": e.get("is"),
                 "deneme": (e.get("sezon") or {}).get("deneme", 0),
-                "lider": {k: lead[k] for k in ("ad", "getiri", "gun")} if lead else None}
+                "lider": {"ad": lead["ad"], "not": lead["not"], "test": len(e["testler"])} if lead else None}

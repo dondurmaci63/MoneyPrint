@@ -18,7 +18,7 @@
       </div>
     </div>
     <nav class="nav">
-      <button class="nav-item active" data-view="league"><span class="ico">◉</span>Canlı lig</button>
+      <button class="nav-item active" data-view="train"><span class="ico">◉</span>Eğitim</button>
       <button class="nav-item" data-view="compare"><span class="ico">⇄</span>Karşılaştır</button>
       <button class="nav-item" data-view="learn"><span class="ico">✦</span>Ne öğrendik</button>
       <button class="nav-item" data-view="exam"><span class="ico">✓</span>Sınav</button>
@@ -50,7 +50,7 @@
   <main class="main">
     <header class="topbar">
       <div class="top-left">
-        <h1 id="viewTitle">Canlı lig</h1>
+        <h1 id="viewTitle">Eğitim</h1>
         <span class="badge">SAHTE PARA</span>
         <span class="badge hidden" id="modeBadge">PAPER</span>
         <span class="badge badge-dim hidden" id="marketBadge">Binance TR</span>
@@ -69,41 +69,42 @@
     <div id="toast" class="toast hidden"></div>
     <div id="warnBox" class="callout callout-warn hidden"></div>
 
-    <!-- CANLI LİG -->
-    <section class="view" id="view-league">
+    <!-- EĞİTİM (canlı lig 1.7'de geri gelecek, kodu lab/lig.py) -->
+    <section class="view" id="view-train">
       <div class="card now">
         <ol class="steps" id="steps"></ol>
         <div class="now-line"><b id="nowText">Başlıyor…</b><span class="muted" id="nowEta"></span></div>
         <div class="bar"><i id="nowBar"></i></div>
-        <div class="small neg" id="liveErr"></div>
+        <p class="muted small saved">Her adım kaydedilir. Durdurursan ya da uygulamayı kapatırsan kaldığı yerden sürer.</p>
       </div>
       <div class="kpis">
         <div class="kpi"><div class="kpi-label">Denenen ayar</div><div class="kpi-value" id="kTrials">0</div><div class="kpi-sub" id="kTrialsSub"></div></div>
-        <div class="kpi"><div class="kpi-label">Sınavı geçen</div><div class="kpi-value" id="kPassed">—</div><div class="kpi-sub" id="kPassedSub"></div></div>
-        <div class="kpi"><div class="kpi-label">Öndeki bot</div><div class="kpi-value" id="kLead">—</div><div class="kpi-sub" id="kLeadSub"></div></div>
-        <div class="kpi"><div class="kpi-label">Kazanan</div><div class="kpi-value" id="kWinner">Henüz yok</div><div class="kpi-sub" id="kWinnerSub"></div></div>
+        <div class="kpi"><div class="kpi-label">Sınava giren</div><div class="kpi-value" id="kExams">0</div><div class="kpi-sub" id="kExamsSub"></div></div>
+        <div class="kpi"><div class="kpi-label">Öndeki ayar</div><div class="kpi-value" id="kLead">—</div><div class="kpi-sub" id="kLeadSub"></div></div>
+        <div class="kpi"><div class="kpi-label">Güvenilir ayar</div><div class="kpi-value" id="kWinner">Henüz yok</div><div class="kpi-sub" id="kWinnerSub"></div></div>
       </div>
       <div class="card">
-        <div class="card-head"><h3>Lig tablosu</h3><span class="muted small" id="leagueHint"></span></div>
-        <table class="table league" id="leagueTable"><thead><tr><th></th><th>Bot</th><th>Durum</th><th>Getiri (TL)</th><th>Getiri ($)</th><th>En büyük düşüş</th><th>İşlem</th><th>Süre</th><th>Gidişat</th></tr></thead><tbody></tbody></table>
-        <div class="empty" id="leagueEmpty">Veri seti indikten sonra botlar burada yarışmaya başlar.</div>
+        <div class="card-head"><h3>Şampiyonlar</h3><span class="muted small" id="champHint"></span></div>
+        <div class="scroll"><table class="table league" id="champTable"><thead><tr><th></th><th>Ayar</th><th>Durum</th><th>Geçtiği test</th><th>Kıyasa fark</th><th title="Dört sınav döneminin ortalaması">Dönem getirisi ($)</th><th>En büyük düşüş</th><th>İşlem</th><th>Mayıs 2025'ten beri</th></tr></thead><tbody></tbody></table></div>
+        <div class="empty" id="champEmpty">İlk sınavdan sonra en başarılı ayarlar burada sıralanır.</div>
       </div>
       <div class="card hidden" id="botCard"></div>
       <div class="card">
-        <div class="card-head"><h3>İşlem günlüğü</h3><span class="muted small">Her bot neden aldı, neden sattı?</span></div>
-        <table class="table" id="journal"><thead><tr><th>Zaman</th><th>Bot</th><th></th><th>Coin</th><th>Fiyat</th><th>Sonuç</th><th>Neden</th></tr></thead><tbody></tbody></table>
-        <div class="empty" id="journalEmpty">Henüz işlem yok. Botlar uygun fırsatı bekliyor.</div>
+        <div class="card-head"><h3>Turdan tura gelişim</h3><span class="muted small">Her tur yeni ayarları, önceki en iyilerin komşularını ve melezlerini dener</span></div>
+        <div class="scroll"><table class="table" id="roundTable"><thead><tr><th>Tur</th><th>Denenen</th><th>Eğitimde en iyi puan</th><th>Sınavda kıyasa fark</th><th>En çok geçilen test</th><th>Hepsini geçen</th></tr></thead><tbody></tbody></table></div>
+        <div class="empty" id="roundEmpty">İlk tur bitince burada görünür.</div>
       </div>
     </section>
 
     <!-- KARŞILAŞTIR -->
     <section class="view hidden" id="view-compare">
       <div class="card">
-        <div class="card-head"><h3>Botları yan yana koy</h3><span class="muted small">En çok 4 seçim</span></div>
+        <div class="card-head"><h3>Ayarları yan yana koy</h3><span class="muted small">En çok 4 seçim</span></div>
+        <p class="muted small">Eğitimde hiç kullanılmayan dönem, dolar bazında. Şampiyonlar bu dönemin parçalarında sınandığı için eğri kanıt değil, fikir verir.</p>
         <div class="chips" id="cmpChips"></div>
         <div class="legend" id="cmpLegend"></div>
         <div class="chart-wrap"><canvas id="cmpChart"></canvas><div class="tip hidden" id="cmpTip"></div></div>
-        <div class="empty hidden" id="cmpChartEmpty">Grafik için en az iki ölçüm gerekiyor, birazdan oluşur.</div>
+        <div class="empty hidden" id="cmpChartEmpty">Grafik ilk sınavdan sonra oluşur.</div>
       </div>
       <div class="card"><div class="card-head"><h3>Sonuçlar ve ayarlar</h3><span class="muted small">Farklı olan ayarlar vurgulanır</span></div>
         <div class="scroll"><table class="table" id="cmpGrid"></table></div></div>
@@ -124,11 +125,11 @@
 
     <!-- SINAV -->
     <section class="view hidden" id="view-exam">
-      <div class="card"><div class="card-head"><h3>Bir ayar güvenilir sayılmadan önce 6 testten geçer</h3></div><div class="tests" id="testList"></div></div>
+      <div class="card"><div class="card-head"><h3>Bir ayar güvenilir sayılmadan önce neleri geçmeli?</h3></div><div class="tests" id="testList"></div></div>
       <div class="card"><div class="card-head"><h3 id="examTitle">Sınav sonuçları</h3><span class="muted small" id="examHint"></span></div>
         <div class="callout" id="examNote"></div>
         <div class="scroll"><table class="table" id="examTable"><thead></thead><tbody></tbody></table></div></div>
-      <div class="card"><div class="card-head"><h3>Elemede şu an önde olanlar</h3><span class="muted small">Sınava girmeden bu puanlara güvenilmez</span></div>
+      <div class="card"><div class="card-head"><h3>Bu turun eğitiminde önde olanlar</h3><span class="muted small">Sınava girmeden bu puanlara güvenilmez</span></div>
         <table class="table" id="topTable"><thead><tr><th>Ayar</th><th>Puan</th><th>Yıllık ($)</th><th>En büyük düşüş</th><th>Düşen piyasada yıllık</th><th>İşlem</th></tr></thead><tbody></tbody></table></div>
     </section>
 
@@ -136,17 +137,17 @@
     <section class="view hidden" id="view-data">
       <div class="grid-2 even">
         <div class="card"><div class="card-head"><h3>Veri seti</h3><button class="btn btn-ghost btn-sm" id="openData">Klasörü aç</button></div><div class="params" id="dataBox"></div></div>
-        <div class="card"><div class="card-head"><h3>Haber verisi</h3></div><div class="params" id="newsBox"></div><div class="small neg" id="newsErr"></div>
-          <p class="muted small">Kaynaklar: Binance ve Binance TR (fiyat), GDELT Project (haber tonu), Alternative.me (korku ve açgözlülük endeksi), haber siteleri.</p></div>
+        <div class="card"><div class="card-head"><h3>Haber verisi</h3></div><div class="params" id="newsBox"></div><div class="small muted" id="newsErr"></div>
+          <p class="muted small">Kaynaklar: Binance ve Binance TR (fiyat), <a href="https://www.gdeltproject.org" target="_blank" rel="noopener">The GDELT Project</a> (haber tonu), Alternative.me (korku ve açgözlülük endeksi), haber siteleri.</p></div>
       </div>
-      <div class="card"><div class="card-head"><h3>Raporlar</h3><button class="btn btn-gold btn-sm" id="openLab">Rapor klasörünü aç</button></div>
-        <p class="muted">Günlük ve haftalık raporlar kendiliğinden yazılır. Bütün denemeler, sınavlar ve işlemler ayrıntılı tablo olarak aynı klasörde durur.</p>
-        <div id="reportList" class="chips"></div></div>
+      <div class="card"><div class="card-head"><h3>Raporlar</h3><div class="row"><button class="btn btn-ghost btn-sm" id="openLab">Klasörü aç</button><button class="btn btn-gold btn-sm" id="labZip">Claude için paket hazırla</button></div></div>
+        <p class="muted">Günlük ve haftalık raporlar kendiliğinden yazılır. Okumak için birine tıkla. "Claude için paket hazırla" bütün ayrıntılı verileri tek dosyada toplar, sohbete sürükleyip incelememi isteyebilirsin.</p>
+        <div id="reportList" class="chips"></div>
+        <div id="reportView" class="report hidden"></div></div>
       <div class="card"><div class="card-head"><h3>Uygulama</h3></div>
         <div class="folder-row"><span class="muted">Klasör</span><code id="labFolder"></code><button class="btn btn-ghost btn-sm" id="labChoose">Değiştir</button></div>
         <label class="check-row"><input type="checkbox" id="labAuto"> Windows açılınca uygulamayı başlat</label></div>
-      <div class="card"><div class="card-head"><h3>Son haberler</h3></div><div id="labNews" class="list news-list"></div></div>
-      <div class="card"><div class="card-head"><h3>Ligden ayrılanlar</h3><span class="muted small">Sonuçları silinmez</span></div><div id="retired"></div></div>
+      <div class="card"><div class="card-head"><h3>Son haberler</h3><span class="muted small" id="newsMood"></span></div><div id="labNews" class="list news-list"></div></div>
     </section>
 
     <!-- PANEL -->

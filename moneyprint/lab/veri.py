@@ -1,15 +1,16 @@
-"""Öğrenme modunun veri seti: 117 TRY paritesi (listeden kalkanlar dahil), haber geçmişi ve kalite raporu.
+"""Öğrenme modunun veri seti: 117 TRY paritesi (listeden kalkanlar dahil), 2017-2021 küresel piyasa ve haberler.
 
   <klasör>/veri_seti_1.4/
     saatlik/<COIN>-1h.csv.gz      ham saatlik mumlar, coin başına tek sıkıştırılmış dosya
     turetilmis/<COIN>-4h.csv.gz, -1d.csv.gz   saatlikten üretilen mumlar
-    canli/<COIN>-4h.csv, -1d.csv  canlı ligin o an gördüğü kapanmış mumlar (sonradan değişmez)
+    canli/<COIN>-4h.csv, -1d.csv  canlı ligin (1.7) o an gördüğü kapanmış mumlar (sonradan değişmez)
+    kuresel/                      aynı düzende 42 USDT paritesi, Ekim 2017 - Haziran 2021 (bir kez iner, yalnızca sınavlarda)
     haber/                        geçmiş haber tonu (GDELT), korku endeksi, günlük haber arşivi
     durum.json                    hangi ayların indiği
     kalite.csv                    eksik saat, tekrar, ani sıçrama ve bozuk mum sayıları
 
-Hız: aylık arşivler 16 koldan paralel iner, son haftalar arşiv yerine tek API isteğiyle tamamlanır; sonraki
-açılışlarda yalnızca eksik aylar iner. Kaynak: data.binance.vision (kişisel kullanım şartlarıyla).
+Hız: aylık arşivler 16 koldan paralel iner. Her coin iner inmez diske yazılır; durdurulursa kaldığı aydan sürer.
+Sonraki açılışlarda yalnızca eksik aylar ve son kayıttan sonraki saatler istenir, dosyanın sonuna eklenir. Kaynak: data.binance.vision (kişisel kullanım şartlarıyla).
 """
 
 from __future__ import annotations
@@ -40,12 +41,13 @@ H = 3_600_000
 DAY = 24 * H
 FIRST_MONTH = "2020-10"
 THREADS = 16
+AHEAD = 4  # aynı anda ayları inen coin sayısı: bellek sınırlı kalır, durdurunca az iş yarım kalır
 SPLIT_GAP = 3 * DAY  # bundan uzun boşluk: aynı kodla yeni coin sayılır (ör. LUNA)
 SPANS = {"4h": 4 * H, "1d": DAY}
 
 
-def load_universe() -> dict:
-    with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "evren.json"), encoding="utf-8") as f:
+def load_universe(name: str = "evren.json") -> dict:
+    with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), name), encoding="utf-8") as f:
         return json.load(f)
 
 
@@ -162,16 +164,22 @@ def split_segments(sym: str, candles: list[Candle]) -> dict[str, list[Candle]]:
 
 
 class Dataset:
-    def __init__(self, folder: str, session=None):
-        self.dir = os.path.join(folder, "veri_seti_1.4")
-        self.universe = load_universe()
-        self.symbols = [CASH_SYMBOL] + sorted(self.universe["aylar"])
+    """market="tr": bugüne kadar süren TRY pariteleri. "kuresel": bitmiş bir dönem, dolar fiyatlı USDT pariteleri."""
+
+    def __init__(self, folder: str, session=None, market: str = "tr"):
+        self.world = market == "kuresel"
+        self.dir = os.path.join(folder, "veri_seti_1.4", *(["kuresel"] if self.world else []))
+        self.universe = load_universe("evren_kuresel.json" if self.world else "evren.json")
+        self.symbols = ([] if self.world else [CASH_SYMBOL]) + sorted(self.universe["aylar"])
         self._session = session
         self._local = threading.local()
-        self.state = read_json(self.path("durum.json"), {"aylar": {}, "yok": {}, "son": 0})
+        self.state = {"aylar": {}, "yok": {}, "son": 0, **read_json(self.path("durum.json"), {})}
 
     def path(self, *p: str) -> str:
         return os.path.join(self.dir, *p)
+
+    def pair(self, sym: str) -> str:
+        return pair_name(sym.replace("_TRY", "_USDT") if self.world else sym)
 
     def _sess(self):
         if self._session:
@@ -183,13 +191,14 @@ class Dataset:
     # --- arşiv -----------------------------------------------------------------------
     def wanted_months(self, sym: str, now: float | None = None) -> list[str]:
         first, last = self.universe["aylar"].get(sym, [FIRST_MONTH, ""])
+        start = first if self.world else max(first, FIRST_MONTH)
         done = set(self.state["aylar"].get(sym, [])) | set(self.state["yok"].get(sym, []))
-        return [m for m in months_back(120, now) if max(first, FIRST_MONTH) <= m and (not last or m <= last)
+        return [m for m in months_back(150, now) if start <= m and (not last or m <= last)
                 and m not in done]
 
     def _month(self, sym: str, mon: str) -> list[Candle] | None:
         """Bir ayın mumları; arşivde yoksa None. Geçici hatada üç kez dener, sonra hata verir."""
-        pair = pair_name(sym)
+        pair = self.pair(sym)
         url = f"{BASE}/monthly/klines/{pair}/1h/{pair}-1h-{mon}.zip"
         for attempt in range(3):
             try:
@@ -208,23 +217,37 @@ class Dataset:
 
     def sync(self, progress: Callable[[int, int, str], None] | None = None, client=None,
              stop: Callable[[], bool] = lambda: False, symbols: list[str] | None = None) -> dict:
-        """Eksik ayları paralel indirir, coin dosyalarını yeniler. Dönen: indirilen ay, hata, süre."""
+        """Eksik ayları paralel indirir. progress(hazır ay, toplam ay, coin): daha önce inenler de sayılır.
+        Durdurulursa inmiş aylar kaydedilir. Dönen: indirilen ay, hata, süre."""
         t0 = time.time()
         syms = symbols or self.symbols
         jobs = {s: self.wanted_months(s) for s in syms}
-        total = sum(map(len, jobs.values()))
+        ready = sum(len(self.state["aylar"].get(s, [])) for s in syms)
+        total = ready + sum(map(len, jobs.values()))
         latest = months_back(1)[0]
         done = errors = 0
+        stopped = False
+        pending: dict[str, tuple[dict, cf.Future | None]] = {}
+        order = iter(syms)
         with cf.ThreadPoolExecutor(THREADS) as ex:
-            futures = {s: {m: ex.submit(self._month, s, m) for m in ms} for s, ms in jobs.items()}
-            for s in syms:
+            def fill():
+                while len(pending) < AHEAD and (s := next(order, None)):
+                    gone = self.world or self.universe["aylar"].get(s, ["", ""])[1]
+                    pending[s] = ({m: ex.submit(self._month, s, m) for m in jobs[s]},
+                                  None if gone or client is None else ex.submit(self._recent, client, s))
+            fill()
+            while pending:
+                s = next(iter(pending))
+                months, recent = pending.pop(s)
+                if not stopped:
+                    fill()
                 fresh, got, absent = [], [], []
-                for m, f in futures[s].items():
-                    if stop():
-                        for d in futures.values():
-                            for g in d.values():
-                                g.cancel()
-                        return {"indirilen": done, "hata": errors, "sure": time.time() - t0, "durdu": True}
+                for m, f in months.items():
+                    while not stopped and not f.done():
+                        cf.wait([f], 0.5)
+                        stopped = stop()
+                    if stopped and (f.cancel() or not f.done()):
+                        continue  # inmemiş ay sonraki açılışa kalır
                     try:
                         rows = f.result()
                         if rows is None:
@@ -238,41 +261,59 @@ class Dataset:
                         log.warning("Veri indirilemedi %s %s: %s", s, m, exc)
                     done += 1
                     if progress:
-                        progress(done, total, s.replace("_TRY", ""))
-                futures[s] = {}  # bellek
-                live = [] if self.universe["aylar"].get(s, ["", ""])[1] else self._recent(client, s)
+                        progress(ready + done, total, s.replace("_TRY", ""))
+                live = []
+                if recent and not (stopped and (recent.cancel() or not recent.done())):
+                    live = recent.result()
+                    if progress and not months:
+                        progress(ready + done, total, s.replace("_TRY", ""))
                 if fresh or live or absent:
                     self._store(s, live + fresh, got, absent)
+                stopped = stopped or stop()
+        res = {"indirilen": done, "hata": errors, "sure": time.time() - t0}
+        if stopped:
+            self._write_quality()
+            return {**res, "durdu": True}
         if not errors:  # hata varsa yarım saat sonra eksikler yeniden denenir
             self.state["son"] = int(time.time())
         write_json(self.path("durum.json"), self.state)
         self._write_quality()
-        return {"indirilen": done, "hata": errors, "sure": time.time() - t0}
+        return res
 
     def _recent(self, client, sym: str) -> list[Candle]:
-        """Arşivde henüz olmayan son haftalar: günlük dosyalar yerine tek istekte 1000 saat."""
-        if client is None:
-            return []
+        """Son kayıttan sonraki saatler, tek istekte (en çok 1000 saat). Kayıt güncelse istek atılmaz."""
         try:
             now = int(time.time() * 1000)
-            return [c for c in client.klines(sym, "1h", limit=1000) if c.close_time < now]
+            last = self.state.get("uc", {}).get(sym, 0)
+            missing = (now - last) // H - 1  # son kayıttan sonra kapanmış saat sayısı
+            if missing <= 0:
+                return []
+            return [c for c in client.klines(sym, "1h", limit=int(min(1000, missing + 2)))
+                    if last < c.open_time and c.close_time < now]
         except Exception as exc:  # noqa: BLE001
             log.info("%s güncel saatlik veri alınamadı: %s", sym, exc)
             return []
 
     def _store(self, sym: str, fresh: list[Candle], got: list[str], absent: list[str]) -> None:
         path = self.path("saatlik", f"{sym}-1h.csv.gz")
-        old = load_csv(path) if fresh else []
         if fresh:
+            old = load_csv(path)
             merged = {c.open_time: c for c in old}
             merged.update((c.open_time, c) for c in fresh)
             candles = [merged[k] for k in sorted(merged)]
-            write_atomic(path, gzip.compress(dump_csv(candles).encode(), 5, mtime=0))
+            new = sorted({c.open_time: c for c in fresh}.values(), key=lambda c: c.open_time)
+            if old and new[0].open_time > old[-1].open_time:  # yalnızca sona ekleme: eski bölüm yeniden sıkıştırılmaz
+                with open(path, "rb") as f:
+                    raw = f.read() + gzip.compress(dump_csv(new).encode(), 5, mtime=0)
+            else:
+                raw = gzip.compress(dump_csv(candles).encode(), 5, mtime=0)
+            write_atomic(path, raw)
             for iv, span in SPANS.items():
                 write_atomic(self.path("turetilmis", f"{sym}-{iv}.csv.gz"), gzip.compress(dump_csv(aggregate(candles, span)).encode(), 5, mtime=0))
             # yeniden indirilen saatler (canlı + arşiv) tekrar sayılmaz: yalnızca yeni gelenin kendi içindeki tekrarı
-            dup = len(fresh) - len({c.open_time for c in fresh}) if not old else 0
+            dup = len(fresh) - len(new) if not old else 0
             self.state.setdefault("kalite", {})[sym] = quality(candles, len(candles) + dup)
+            self.state.setdefault("uc", {})[sym] = candles[-1].open_time
         self.state["aylar"][sym] = sorted(set(self.state["aylar"].get(sym, [])) | set(got))
         if absent:
             self.state["yok"][sym] = sorted(set(self.state["yok"].get(sym, [])) | set(absent))
@@ -299,6 +340,17 @@ class Dataset:
                 "son": max((v["son"] for v in q.values()), default=""), "guncelleme": self.state.get("son", 0),
                 "listeden_kalkan": sum(1 for v in self.universe["aylar"].values() if v[1])}
 
+    def size(self) -> int:
+        """Klasörün bayt olarak boyutu (küresel bölüm ve haberler dahil)."""
+        out = 0
+        for d, _, names in os.walk(self.dir):
+            for n in names:
+                try:
+                    out += os.path.getsize(os.path.join(d, n))
+                except OSError:
+                    pass
+        return out
+
     # --- canlı mumlar ------------------------------------------------------------------
     def record_live(self, sym: str, interval: str, candles: list[Candle]) -> int:
         """Botun canlı gördüğü kapanmış mumları kaydeder; ilk görülen değer bir daha değişmez."""
@@ -322,12 +374,16 @@ class Dataset:
         return out
 
     def ready(self) -> bool:
+        if self.world:  # bitmiş dönem: ya hepsi vardır ya da sınavda kullanılmaz
+            return bool(self.state["son"]) and not any(self.wanted_months(s) for s in self.symbols)
         return all(os.path.exists(self.path("turetilmis", f"{s}-1d.csv.gz")) for s in (CASH_SYMBOL, "BTC_TRY", "ETH_TRY"))
 
     def full_universe(self, candles: dict) -> dict[str, list[str]]:
         """Pakette gelen üç aylık listeler; yeni çeyrek başlayınca uygulama aynı kuralla kendisi ekler."""
         from .bot import base_symbol, quarter
         uni = {k: v for k, v in self.universe["ceyrekler"].items() if v}
+        if self.world:
+            return uni
         now = int(time.time() * 1000)
         q = quarter(now)
         if q not in uni:

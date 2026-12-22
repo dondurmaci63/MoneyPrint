@@ -1,0 +1,403 @@
+{
+"surum": "2026-12",
+"aciklama": "Küresel (USDT) piyasa: her çeyrekte yalnızca önceki 60 günün medyan hacmine göre en büyük 16 parite. Adlar öğrenme kodundaki ortak biçimde (_TRY) tutulur, fiyatlar dolardır. Kaynak: data.binance.vision",
+"ceyrekler": {
+"2017Q4": [
+"BTC_TRY",
+"ETH_TRY"
+],
+"2018Q1": [
+"BTC_TRY",
+"ETH_TRY",
+"BCC_TRY",
+"BNB_TRY"
+],
+"2018Q2": [
+"BTC_TRY",
+"ETH_TRY",
+"NEO_TRY",
+"LTC_TRY",
+"BNB_TRY",
+"BCC_TRY"
+],
+"2018Q3": [
+"BTC_TRY",
+"ETH_TRY",
+"BNB_TRY",
+"BCC_TRY",
+"ADA_TRY",
+"XRP_TRY",
+"LTC_TRY",
+"NEO_TRY",
+"QTUM_TRY"
+],
+"2018Q4": [
+"BTC_TRY",
+"ETH_TRY",
+"EOS_TRY",
+"BCC_TRY",
+"ONT_TRY",
+"ETC_TRY",
+"XRP_TRY",
+"TRX_TRY",
+"ADA_TRY",
+"NEO_TRY",
+"LTC_TRY",
+"VET_TRY",
+"IOTA_TRY",
+"BNB_TRY",
+"XLM_TRY",
+"ICX_TRY"
+],
+"2019Q1": [
+"BTC_TRY",
+"ETH_TRY",
+"XRP_TRY",
+"EOS_TRY",
+"BCHSV_TRY",
+"BCHABC_TRY",
+"TRX_TRY",
+"XLM_TRY",
+"BNB_TRY",
+"ADA_TRY",
+"LTC_TRY",
+"NEO_TRY",
+"ETC_TRY",
+"ONT_TRY",
+"VET_TRY",
+"ICX_TRY"
+],
+"2019Q2": [
+"BTC_TRY",
+"BNB_TRY",
+"ETH_TRY",
+"EOS_TRY",
+"XRP_TRY",
+"LTC_TRY",
+"BTT_TRY",
+"BCHABC_TRY",
+"TRX_TRY",
+"ADA_TRY",
+"NEO_TRY",
+"XLM_TRY",
+"ONT_TRY",
+"ICX_TRY",
+"BCHSV_TRY",
+"ETC_TRY"
+],
+"2019Q3": [
+"BTC_TRY",
+"ETH_TRY",
+"BNB_TRY",
+"XRP_TRY",
+"LTC_TRY",
+"BCHABC_TRY",
+"EOS_TRY",
+"TRX_TRY",
+"MATIC_TRY",
+"BTT_TRY",
+"ADA_TRY",
+"FET_TRY",
+"NEO_TRY",
+"LINK_TRY",
+"CELR_TRY",
+"ETC_TRY"
+],
+"2019Q4": [
+"BTC_TRY",
+"ETH_TRY",
+"BNB_TRY",
+"EOS_TRY",
+"XRP_TRY",
+"LTC_TRY",
+"BCHABC_TRY",
+"TRX_TRY",
+"LINK_TRY",
+"ADA_TRY",
+"ETC_TRY",
+"BTT_TRY",
+"WIN_TRY",
+"MATIC_TRY",
+"ALGO_TRY",
+"NEO_TRY"
+],
+"2020Q1": [
+"BTC_TRY",
+"ETH_TRY",
+"BNB_TRY",
+"XRP_TRY",
+"EOS_TRY",
+"LTC_TRY",
+"TRX_TRY",
+"MATIC_TRY",
+"VET_TRY",
+"LINK_TRY",
+"ADA_TRY",
+"ATOM_TRY",
+"FET_TRY",
+"BTT_TRY",
+"ETC_TRY",
+"IOST_TRY"
+],
+"2020Q2": [
+"BTC_TRY",
+"ETH_TRY",
+"BCH_TRY",
+"BNB_TRY",
+"LINK_TRY",
+"XRP_TRY",
+"LTC_TRY",
+"EOS_TRY",
+"ETC_TRY",
+"XTZ_TRY",
+"TRX_TRY",
+"ADA_TRY",
+"DASH_TRY",
+"MATIC_TRY",
+"ZEC_TRY",
+"NEO_TRY"
+],
+"2020Q3": [
+"BTC_TRY",
+"ETH_TRY",
+"BNB_TRY",
+"BCH_TRY",
+"LINK_TRY",
+"XRP_TRY",
+"ADA_TRY",
+"EOS_TRY",
+"LTC_TRY",
+"XTZ_TRY",
+"VET_TRY",
+"TRX_TRY",
+"ETC_TRY",
+"ZIL_TRY",
+"MATIC_TRY",
+"XLM_TRY"
+],
+"2020Q4": [
+"BTC_TRY",
+"ETH_TRY",
+"LINK_TRY",
+"BNB_TRY",
+"XRP_TRY",
+"SXP_TRY",
+"YFI_TRY",
+"TRX_TRY",
+"LTC_TRY",
+"EOS_TRY",
+"ADA_TRY",
+"BCH_TRY",
+"XTZ_TRY",
+"VET_TRY",
+"BAND_TRY",
+"ZEC_TRY"
+],
+"2021Q1": [
+"BTC_TRY",
+"ETH_TRY",
+"XRP_TRY",
+"LTC_TRY",
+"LINK_TRY",
+"BCH_TRY",
+"YFI_TRY",
+"ADA_TRY",
+"BNB_TRY",
+"XLM_TRY",
+"EOS_TRY",
+"UNI_TRY",
+"DOT_TRY",
+"TRX_TRY",
+"SUSHI_TRY",
+"AAVE_TRY"
+],
+"2021Q2": [
+"BTC_TRY",
+"ETH_TRY",
+"BNB_TRY",
+"ADA_TRY",
+"XRP_TRY",
+"DOT_TRY",
+"LTC_TRY",
+"DOGE_TRY",
+"LINK_TRY",
+"CHZ_TRY",
+"SXP_TRY",
+"VET_TRY",
+"UNI_TRY",
+"EOS_TRY",
+"BCH_TRY",
+"TRX_TRY"
+]
+},
+"aylar": {
+"AAVE_TRY": [
+"2020-10",
+"2021-06"
+],
+"ADA_TRY": [
+"2018-04",
+"2021-06"
+],
+"ALGO_TRY": [
+"2019-06",
+"2021-06"
+],
+"ATOM_TRY": [
+"2019-04",
+"2021-06"
+],
+"BAND_TRY": [
+"2019-09",
+"2021-06"
+],
+"BCC_TRY": [
+"2017-11",
+"2018-11"
+],
+"BCHABC_TRY": [
+"2018-11",
+"2019-11"
+],
+"BCHSV_TRY": [
+"2018-11",
+"2019-04"
+],
+"BCH_TRY": [
+"2019-11",
+"2021-06"
+],
+"BNB_TRY": [
+"2017-11",
+"2021-06"
+],
+"BTC_TRY": [
+"2017-08",
+"2021-06"
+],
+"BTT_TRY": [
+"2019-01",
+"2021-06"
+],
+"CELR_TRY": [
+"2019-03",
+"2021-06"
+],
+"CHZ_TRY": [
+"2019-09",
+"2021-06"
+],
+"DASH_TRY": [
+"2019-03",
+"2021-06"
+],
+"DOGE_TRY": [
+"2019-07",
+"2021-06"
+],
+"DOT_TRY": [
+"2020-08",
+"2021-06"
+],
+"EOS_TRY": [
+"2018-05",
+"2021-06"
+],
+"ETC_TRY": [
+"2018-06",
+"2021-06"
+],
+"ETH_TRY": [
+"2017-08",
+"2021-06"
+],
+"FET_TRY": [
+"2019-02",
+"2021-06"
+],
+"ICX_TRY": [
+"2018-06",
+"2021-06"
+],
+"IOST_TRY": [
+"2019-03",
+"2021-06"
+],
+"IOTA_TRY": [
+"2018-05",
+"2021-06"
+],
+"LINK_TRY": [
+"2019-01",
+"2021-06"
+],
+"LTC_TRY": [
+"2017-12",
+"2021-06"
+],
+"MATIC_TRY": [
+"2019-04",
+"2021-06"
+],
+"NEO_TRY": [
+"2017-11",
+"2021-06"
+],
+"ONT_TRY": [
+"2018-06",
+"2021-06"
+],
+"QTUM_TRY": [
+"2018-03",
+"2021-06"
+],
+"SUSHI_TRY": [
+"2020-09",
+"2021-06"
+],
+"SXP_TRY": [
+"2020-07",
+"2021-06"
+],
+"TRX_TRY": [
+"2018-06",
+"2021-06"
+],
+"UNI_TRY": [
+"2020-09",
+"2021-06"
+],
+"VET_TRY": [
+"2018-07",
+"2021-06"
+],
+"WIN_TRY": [
+"2019-08",
+"2021-06"
+],
+"XLM_TRY": [
+"2018-05",
+"2021-06"
+],
+"XRP_TRY": [
+"2018-05",
+"2021-06"
+],
+"XTZ_TRY": [
+"2019-09",
+"2021-06"
+],
+"YFI_TRY": [
+"2020-08",
+"2021-06"
+],
+"ZEC_TRY": [
+"2019-03",
+"2021-06"
+],
+"ZIL_TRY": [
+"2019-02",
+"2021-06"
+]
+}
+}

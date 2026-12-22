@@ -13,22 +13,26 @@ Kripto alım satım ayarlarını **sahte parayla** yarıştırıp hangisinin ger
 
 ## Nasıl öğreniyor?
 
-1. **Eleme:** her sezon 2.000 farklı ayar 2021-07 ile 2025-04 arasında oynatılır.
-2. **Sınav:** en iyi 50 ayar 6 testten geçer: hiç görmediği dönem, hiç görmediği coinler, çift masraf, zar atan botlar, komşu ayarlar ve şans testi.
-3. **Canlı lig:** sınavın en iyileri güncel fiyatlarda 10.000 sahte TL ile yarışır. Yanlarında iki zar atan bot, "BTC al-bekle", "10 coinlik sepet" ve "USDT'de bekle" kıyasları vardır. 60 günün sonunda sepetin ve zar atanların gerisinde kalan düşer, sonuçları raporda kalır.
-4. **Kazanan:** 6 testin hepsi, en az 90 gün, en az 30 kapanmış işlem ve bütün kıyasların önünde olmak gerekir. Koşullar bilerek sıkıdır.
+1. **Eğitim:** her turda 3.000 farklı ayar 2021-07 ile 2025-04 arasında oynatılır. Yarısı tamamen yeni, yarısı şimdiye kadarki en iyilerin komşusu ya da melezidir.
+2. **Sınav:** turun en iyi 30 ayarı 7 testten geçer: yeri ve uzunluğu her sınavda kurayla değişen dört dönem, hiç görmediği coinler, çift masraf, kriz haftaları (Mart 2020 gibi), zar atan botlar, komşu ayarlar ve şans testi. Her ayar ömründe bir kez girer, sonuçlar eğitime geri verilmez.
+3. **Son sınav:** 2018-05 ile 2019-06 arası hiçbir yerde kullanılmaz. Yalnızca 7 testin hepsini geçen ayar girer ve her açılışta sınır yükselir. Bunu da geçen ayar "güvenilir" sayılır.
+4. Sınav bitince ara vermeden yeni tur başlar. Canlı fiyatlarla deneme 1.7'ye bırakıldı.
+
+Uygulama ne zaman kapanırsa kapansın kaldığı yerden sürer: inen aylar, denenen ayarlar ve yarım kalan sınav diske yazılır.
 
 Ayarlar ekranı öğrenmeyi etkilemez. Başarı dolar bazında ölçülür, TL'nin değer kaybı kazanç gibi görünmez.
 
 ## Veri
 
 - 117 TRY paritesi, 2020-10'dan bugüne saatlik mumlar. Sonradan listeden kalkanlar da vardır, coin listesi her çeyrekte yalnızca o gün bilinen hacimle kurulur.
-- Haberler: 2020'den bugüne günlük haber tonu, korku ve açgözlülük endeksi, güncel haber arşivi. Bir günün haberi en erken ertesi gün kullanılır.
-- Kaynaklar: [Binance arşivi](https://data.binance.vision), Binance TR, [GDELT Project](https://www.gdeltproject.org), [Alternative.me](https://alternative.me/crypto/fear-and-greed-index/), haber siteleri. Veri her kullanıcının bilgisayarına kaynağından iner, bu depoda paylaşılmaz.
+- 42 küresel USDT paritesi, 2017-08'den 2021-06'ya saatlik mumlar. Bir kez iner, yalnızca sınavlarda kullanılır.
+- İlk açılışta paket bir kez iner, sonra yalnızca son kayıttan sonraki saatler dosyanın sonuna eklenir.
+- Haberler: 2017'den bugüne günlük haber tonu (uygulamayla birlikte gelir), korku ve açgözlülük endeksi, BTC fonlama oranı, güncel haber arşivi. Tek tek haber başlıkları kurulumdan itibaren birikir; geriye dönük başlık arşivinin ücretsiz bir kaynağı yok. Bir günün haberi en erken ertesi gün kullanılır.
+- Kaynaklar: [Binance arşivi](https://data.binance.vision), Binance TR, [GDELT Project](https://www.gdeltproject.org), [Alternative.me](https://alternative.me/crypto/fear-and-greed-index/), haber siteleri. Fiyat verisi her kullanıcının bilgisayarına kaynağından iner, bu depoda paylaşılmaz. `moneyprint/lab/haber_gecmisi.csv` içindeki günlük haber tonu The GDELT Project verisidir (https://www.gdeltproject.org).
 
 Her şey seçtiğin klasördedir (varsayılan Masaüstü\binance): `veri_seti_1.4/` ve `reports/ogrenme_1.4/`. Rapor klasöründeki `OKUBENI.md` dosyaları anlatır. Hiçbir rapor bir yere gönderilmez.
 
-## İlk tam deneme (2.000 ayar)
+## İlk tam deneme (1.4.0, 2.000 ayar)
 
 | Sınav dönemi 2025-05 → 2026-11, dolar bazında | Getiri |
 |---|---|
@@ -37,7 +41,7 @@ Her şey seçtiğin klasördedir (varsayılan Masaüstü\binance): `veri_seti_1.
 | 10 coinlik sepet | -70% |
 | Sınavın en iyisi (günlük trend, BTC 200 gün ortalamasının üstündeyken) | +31% (10 işlem) |
 
-50 adaydan 27'si 6 testin 5'ini geçti, hiçbiri şans testini geçemedi. Yani henüz güvenilir bir kazanan yok; canlı lig bunun için var. 1.3'te yazan +%679'un büyük kısmı TL'nin değer kaybından ve bugün hâlâ ayakta olan coinlerin seçilmesinden geliyordu.
+50 adaydan 27'si 6 testin 5'ini geçti, hiçbiri şans testini geçemedi. Yani henüz güvenilir bir kazanan yok. 1.3'te yazan +%679'un büyük kısmı TL'nin değer kaybından ve bugün hâlâ ayakta olan coinlerin seçilmesinden geliyordu.
 
 Sahte para sonuçları gerçek kazanç garantisi değildir, yatırım tavsiyesi değildir.
 
@@ -113,7 +117,9 @@ pytest
 - [x] Masaüstü uygulaması, tek tıkla güncelleme
 - [x] Haber takibi (web, YouTube, Telegram) ve duygu puanlama
 - [x] Otomatik ayar optimizasyonu
-- [x] 1.4: yalnızca öğrenme modu, sınav ve canlı lig (gerçek işlem ekranları kodda duruyor, görünmüyor)
+- [x] 1.4: yalnızca öğrenme modu (gerçek işlem ekranları kodda duruyor, görünmüyor)
+- [x] 1.4.2: kaldığı yerden sürme, 2017'ye uzanan veri paketi, belirsiz dönemli sınavlar, sürekli eğitim
+- [ ] 1.7: canlı fiyatlarla lig
 - [x] 1.1: 3 strateji (trend, dipten dönüş, kırılım) ve otomatik strateji seçimi
 - [x] 1.1: korumalar (stop serisi molası, düşüş freni, satış sonrası bekleme, acil kilit), iz süren stop
 - [x] 1.1: çok dönemli ileriye dönük test ile optimizasyon

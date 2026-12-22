@@ -52,7 +52,8 @@ def _hold(price: float):
 
 def run_backtest(settings: Settings, data: dict[str, Sequence[Candle]], start_ts: int = 0,
                  sentiment=None, *, end_ts: int | None = None, slippage: float = 0.0005, allow=None,
-                 prepare=None, close_end: bool = True, delist_ms: int = 0) -> Engine:
+                 prepare=None, close_end: bool = True, delist_ms: int = 0,
+                 atr_cache: dict | None = None) -> Engine:
     """Tüm semboller zaman sırasına göre birlikte oynatılır.
 
     start_ts verilirse bu zamandan önceki mumlar sadece göstergelerin ısınması için kullanılır,
@@ -64,6 +65,7 @@ def run_backtest(settings: Settings, data: dict[str, Sequence[Candle]], start_ts
     """
     broker = PaperBroker(settings.initial_capital, settings.fee_rate, slippage)
     engine = Engine(settings, broker, sentiment=sentiment)
+    engine.atr_cache = atr_cache
     timeline = sorted({c.close_time for candles in data.values() for c in candles
                        if c.close_time >= start_ts and (end_ts is None or c.close_time <= end_ts)})
     cash_prices = {c.close_time: c.close for c in data.get(CASH_SYMBOL, [])} if settings.cash_usdt else {}

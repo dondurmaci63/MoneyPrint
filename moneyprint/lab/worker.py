@@ -5,6 +5,9 @@ Uygulama ile yalnızca dosya üzerinden konuşur (reports/ogrenme_1.4):
   dur           uygulama yazar: süreç kendini düzgünce kapatır
   ekran.json    bu süreç yazar: arayüzde görünen her şey
 Ayarlar sekmesindeki settings.json hiç okunmaz ve yazılmaz.
+
+Her şey diske yazıldığı için süreç nerede durursa oradan sürer: inen aylar, denenen ayarlar, yarım kalan sınav.
+Canlı lig (lig.py) 1.7'ye kadar kapalıdır, buradan çağrılmaz.
 """
 
 from __future__ import annotations
@@ -19,18 +22,16 @@ import traceback
 
 from . import bot, rapor, turnuva
 from .bot import DAY, Market
-from .haber import NewsData, news_gate
-from .lig import League
+from .haber import NewsData
 from .veri import Dataset, read_json, screen_path, write_json
 
 log = logging.getLogger("moneyprint.lab")
 
 POWER = {"hafif": (1, 0.3), "normal": (1, 1.0), "tam": (0, 1.0)}  # (kaç işlem, çalışma oranı); 0 = çekirdeğe göre
-LIVE_EVERY = 300
 NEWS_EVERY = 1800
 DATA_EVERY = 24 * 3600
 
-_M: Market | None = None
+_M: dict[str, Market] = {}
 _POOLS: tuple = ()
 
 
@@ -38,10 +39,15 @@ def reports_dir(folder: str) -> str:
     return os.path.join(folder, "reports", "ogrenme_1.4")
 
 
-def build_market(folder: str) -> Market:
-    ds = Dataset(folder)
-    candles = ds.load()
-    return Market(candles, ds.full_universe(candles), NewsData(folder).moods())
+def build_market(folder: str) -> dict[str, Market]:
+    """{"tr": ..., "kuresel": ...}; küresel bölüm tamamen inmediyse yalnızca "tr"."""
+    moods, out = NewsData(folder).moods(), {}
+    for name in ("tr", "kuresel"):
+        ds = Dataset(folder, market=name)
+        if ds.ready():
+            candles = ds.load()
+            out[name] = Market(candles, ds.full_universe(candles), moods)
+    return out
 
 
 def _init_child(folder: str) -> None:
@@ -56,15 +62,15 @@ def _init_child(folder: str) -> None:
         os._exit(0)
     threading.Thread(target=guard, daemon=True).start()
     _M = build_market(folder)
-    _POOLS = turnuva.pools(_M.first_month)
+    _POOLS = turnuva.pools(_M["tr"].first_month)
 
 
 def _child_trial(p: dict) -> dict:
-    return bot.evaluate(p, _M, *turnuva.ELEME, pool=_POOLS[0])
+    return bot.evaluate(p, _M["tr"], *turnuva.ELEME, pool=_POOLS[0])
 
 
-def _child_job(p: dict, kind: str, end: int) -> dict:
-    return turnuva.run_job(_M, p, kind, end, *_POOLS)
+def _child_job(p: dict, kind: str, plan: dict) -> dict:
+    return turnuva.run_job(_M, p, kind, plan, *_POOLS)
 
 
 def quiet_engine() -> None:
@@ -116,25 +122,26 @@ class Lab:
         self.watch = ParentWatch(parent)
         self.client = client
         self.data = Dataset(folder)
+        self.world = Dataset(folder, market="kuresel")
         self.news = news or NewsData(folder)
         self.t = turnuva.Tournament(folder)
-        self.league = League(folder)
-        self.m: Market | None = None
+        self.mk: dict[str, Market] = {}
         self.pool: cf.ProcessPoolExecutor | None = None
         self.pool_size = 0
         self.busy = {"is": "başlıyor", "yuzde": None}
-        self.last = {"canli": 0.0, "haber": 0.0, "ekran": 0.0, "veri_dene": 0.0, "gecmis": 0.0, "disa": 0.0}
-        self._exported = -1
+        self.last = {"haber": 0.0, "ekran": 0.0, "veri_dene": 0.0, "kuresel_dene": 0.0}
         self.extra = read_json(self._p("ekstra.json"), {"gun": "", "hafta": ""})
-        self.live_error = ""
-        self.live_ok = 0
-        self.prices: dict[str, float] = {}
         self.speed: list[float] = []
         self._lessons: tuple[int, dict] | None = None
         self._news_items: list[dict] = []
         self._exam = self.t.last_exam()
-        self._data_summary = self.data.summary()
+        self._data_summary = self._data_state()
         self._news_summary = self.news.summary()
+        self._refs: dict[str, list] = read_json(self._p("kiyas_egrileri.json"), {})
+
+    @property
+    def m(self) -> Market | None:
+        return self.mk.get("tr")
 
     def _p(self, *p: str) -> str:
         return os.path.join(self.dir, *p)
@@ -158,108 +165,59 @@ class Lab:
             self.write_screen()
 
     # --- veri ---------------------------------------------------------------------------
+    def _data_state(self) -> dict:
+        return {**self.data.summary(), "kuresel": self.world.summary() | {"hazir": self.world.ready()},
+                "boyut": self.data.size()}
+
+    def _download(self, ds: Dataset, what: str) -> bool:
+        """True: indirme sonuna kadar gitti."""
+        self.status(f"{what} denetleniyor", None, True)
+        res = ds.sync(lambda i, n, s: self.status(f"{what}: {s} ({i:,} / {n:,} ay hazır)".replace(",", "."), i / max(n, 1) * 100),
+                      self.client, self.stopping)
+        self._data_summary = self._data_state()
+        log.info("%s: %d ay indi, %d hata, %.0f sn%s", what, res["indirilen"], res["hata"], res["sure"],
+                 ", yarıda durduruldu" if res.get("durdu") else "")
+        return not res.get("durdu")
+
     def sync(self) -> None:
-        """Veri bir günden eskiyse eksikleri indirir, piyasayı belleğe yeniler."""
-        now = time.time()
+        """Yalnızca eksik ayları ve son kayıttan sonraki saatleri indirir, piyasayı belleğe yeniler."""
+        now, fresh = time.time(), False
         if now - self.data.state["son"] > DATA_EVERY and now - self.last["veri_dene"] > 1800:
             self.last["veri_dene"] = now
-            self.status("Veri seti denetleniyor", 0, True)
-            res = self.data.sync(lambda i, n, s: self.status(f"Veri iniyor: {s} ({i}/{n})", i / max(n, 1) * 100),
-                                 self.client, self.stopping)
-            if res.get("durdu"):
+            if not self._download(self.data, "Yeni veri"):
                 return
-            log.info("Öğrenme verisi: %d ay indi, %d hata, %.0f sn", res["indirilen"], res["hata"], res["sure"])
-            self._data_summary = self.data.summary()
-            self.reload()
-        if self.m is None and self.data.ready():
+            fresh = True
+        if not self.world.ready() and now - self.last["kuresel_dene"] > 1800:
+            self.last["kuresel_dene"] = now
+            if not self._download(self.world, "Küresel veri (2017-2021)"):
+                return
+            fresh = True
+        if (fresh or self.m is None) and self.data.ready():
             self.reload()
 
     def sync_news_history(self) -> None:
-        """Yıllık haber geçmişi; kaynak kapalıysa 6 saatte bir yeniden dener, öğrenme beklemez."""
-        now = time.time()
-        if now - self.news.state["son"] > DATA_EVERY and now - self.last["gecmis"] > 6 * 3600:
-            self.last["gecmis"] = now
-            before = set(self.news.moods())
-            self.news.sync_history(self.stopping, lambda i, n: self.status(f"Haber geçmişi iniyor ({i}/{n})", i / n * 100))
-            self._news_summary = self.news.summary()
-            if not self.stopping() and (set(self.news.moods()) != before or before):
-                self.reload()
+        """Haber geçmişini adım adım indirir; her çağrıda en çok bir istek, öğrenme beklemez."""
+        ready = self.news.sync_history()
+        self._news_summary = self.news.summary()
+        if ready:
+            self.set_moods()
+
+    def set_moods(self) -> None:
+        for m in self.mk.values():
+            m.refresh_moods(self.news.moods())
+        self._lessons = None
+        self.close_pool()  # yardımcı süreçler yeni filtreleri diskten yeniden okur
 
     def reload(self) -> None:
         self.status("Veri belleğe yükleniyor", None, True)
-        candles = self.data.load()
-        self.m = Market(candles, self.data.full_universe(candles), self.news.moods())
+        self.news.sync_funding()
+        self.mk = build_market(self.folder)
         self.pools = turnuva.pools(self.m.first_month)
         self._lessons = None
         self.close_pool()
 
     def moods(self):
         return [k for k in self.m.mood]
-
-    # --- canlı lig ------------------------------------------------------------------------
-    def live_tick(self, force: bool = False) -> None:
-        if self.m is None or (not force and time.time() - self.last["canli"] < LIVE_EVERY):
-            return
-        self.last["canli"] = time.time()
-        now = int(time.time() * 1000)
-        self.league.open(now)
-        self._fetch_live(now)
-        gate = None
-        if any(b["haber"] for b in self.league.active):
-            first = min(b["katildi"] for b in self.league.active if b["haber"])
-            gate = news_gate(self.news.archive_since(first), self.news)
-        self.league.update(self.m, now, self.prices, gate)
-        dropped = self.league.relegate(now)
-        if dropped:
-            log.info("Küme düşen: %s", ", ".join(b["ad"] for b in dropped))
-            self.league.update(self.m, now, self.prices, gate)
-        if len(self.league.journal(10**9)) != self._exported or time.time() - self.last["disa"] > 3600:
-            self.league.export()
-            self._exported, self.last["disa"] = len(self.league.journal(10**9)), time.time()
-
-    def _symbols_needed(self, now: int) -> list[str]:
-        need = {bot.CASH_SYMBOL, "BTC_TRY"} | set(self.m.coins_at(now, 16)) | {
-            p["coin"].split("~")[0] for r in self.league.tables for p in r["acik"]}
-        for b in self.league.active:
-            need |= self.m.coins_at(now, b["p"]["coin_k"], None, b["p"]["coin_secim"])
-        return sorted(need)
-
-    def _fetch_live(self, now: int) -> None:
-        """Son mumları çeker; kapanmış olanları kalıcı kaydeder. Yeni mum kapanınca piyasa güncellenir."""
-        if self.client is None:
-            return
-        fails = 0
-        syms = self._symbols_needed(now)
-        for s in syms:
-            if self.stopping():
-                return
-            try:
-                for iv in ("4h", "1d"):
-                    key = s if s == bot.CASH_SYMBOL else _segment(self.m, iv, s)
-                    series = self.m.cash[iv] if s == bot.CASH_SYMBOL else self.m.candles[iv].get(key, [])
-                    span = 4 * 3_600_000 if iv == "4h" else DAY
-                    last = series[-1].close_time if series else now - 400 * span
-                    if iv == "1d" and now - last <= span:
-                        continue  # yeni günlük mum kapanmadı
-                    missing = min(1000, int((now - last) // span) + 2)
-                    got = self.client.klines(s, iv, limit=max(missing, 2))
-                    closed = [c for c in got if c.close_time < now and c.close_time > last]
-                    if got and iv == "4h":
-                        self.prices[s] = got[-1].close
-                    if closed:
-                        self.data.record_live(s, iv, closed)
-                        self.m.append(s, iv, closed)
-                self.live_ok = int(time.time())
-            except Exception as exc:  # noqa: BLE001
-                fails += 1
-                self.live_error = f"{s}: {exc}"
-                if fails >= 3:  # bağlantı yok: kalanları boşuna deneme
-                    log.warning("Canlı fiyat alınamadı: %s", self.live_error)
-                    break
-        else:
-            if not fails:
-                self.live_error = ""
-        self.m.refresh_moods(self.news.moods())
 
     def news_tick(self) -> None:
         if time.time() - self.last["haber"] < NEWS_EVERY:
@@ -307,34 +265,54 @@ class Lab:
         if duty < 1:
             self.pause(took * (1 / duty - 1))
         self.speed = (self.speed + [(time.time() - t0) / len(ps)])[-50:]
-        done = len(self.t.trials) - (self.t.state["hedef"] - turnuva.SEASON_TRIALS)
-        self.status(f"Sezon {self.t.state['no']}: ayarlar yarışıyor", done / turnuva.SEASON_TRIALS * 100)
+        goal = self.t.state["hedef"]
+        self.status(f"Tur {self.t.state['no']}: ayarlar yarışıyor", len(self.t.trials) / goal * 100)
 
     def exam(self) -> bool:
-        end = self.m.archive_end
-        fin = self.t.finalists()
-        if not fin:
-            return False
+        plan, results = self.t.plan(self.m.archive_end, "kuresel" in self.mk, self.moods())
+        if results:
+            log.info("Yarım kalan sınav %d sürüyor: %d sonuç hazır", plan["no"], len(results))
         ex = self._executor()
-        jobs = self.t.exam_jobs(fin, end, self.moods())
-        results = {}
-        futures = [(j, ex.submit(_child_job, j[2], j[3], end)) for j in jobs] if ex else [(j, None) for j in jobs]
+        jobs = self.t.exam_jobs(plan)
+        todo = [j for j in jobs if j[0] not in results]
+        done, saved, n = len(jobs) - len(todo), time.time(), len(plan["adaylar"])
+        self.t.save_partial(plan, results)  # dönemler çekildi: kapat-aç ile yeniden kura çekilemez
+        futures = [(j, ex.submit(_child_job, j[1], j[2], plan)) for j in todo] if ex else [(j, None) for j in todo]
         for i, (j, f) in enumerate(futures):
             if self.stopping():
-                return False  # yarım sınav sayılmaz, sonraki açılışta aynı adaylarla baştan yapılır
-            results[(j[0], j[1])] = f.result() if f else turnuva.run_job(self.m, j[2], j[3], end, *self.pools)
-            self.status(f"Sınav {self.t.state['no']}: {len(fin)} aday ({i + 1}/{len(jobs)})", (i + 1) / len(jobs) * 100)
-            if not ex:
-                self.live_tick()
+                for _, g in futures[i:]:
+                    if g:
+                        g.cancel()
+                self.t.save_partial(plan, results)
+                return False
+            results[j[0]] = f.result() if f else turnuva.run_job(self.mk, j[1], j[2], plan, *self.pools)
+            if time.time() - saved > 45:
+                self.t.save_partial(plan, results)
+                saved = time.time()
+            self.status(f"Sınav {plan['no']}: {n} aday, zamanı belirsiz dönemlerde ({done + i + 1}/{len(jobs)})",
+                        (done + i + 1) / len(jobs) * 100)
+        self.t.save_partial(plan, results)
         self.status("Sınav değerlendiriliyor", None, True)
-        exam = self.t.grade(fin, results, self.m, end)
+        exam = self.t.grade(plan, results, self.mk)
         rapor.export_exam(self.dir, exam)
         self._exam, self._lessons = exam, None
-        added = self.league.promote(exam, int(time.time() * 1000))
-        log.info("Sınav %d bitti: %d/%d geçti, lige %d bot girdi", exam["no"], exam["gecen"], len(fin), len(added))
-        self.live_tick(force=True)
+        log.info("Sınav %d bitti: %d/%d geçti, kasadan %d", exam["no"], exam["gecen"], n, exam["kasadan"])
+        self.curves()
         self.reports(force=True)
         return True
+
+    def curves(self) -> None:
+        """Şampiyonların ve kıyasların karşılaştırma eğrileri (yalnızca gösterim için)."""
+        m, end = self.m, self.m.archive_end
+        start = turnuva.SINAV_START
+        for c in self.t.champions:
+            if not c.get("egri") or c.get("egri_son", 0) < end:
+                e = bot.play(c["p"], m, start, end)
+                c.update(egri=turnuva.curve(m, e.equity_curve, end), egri_son=end)
+        self.t.save_champions()
+        self._refs = {k: turnuva.curve(m, v, end) for k, v in bot.benchmarks(m, start, end).items()}
+        self._refs["Zar atan bot"] = turnuva.curve(m, bot.play(bot.random_bot(1), m, start, end).equity_curve, end)
+        write_json(self._p("kiyas_egrileri.json"), self._refs)
 
     # --- ekran ve rapor ----------------------------------------------------------------------
     def lessons(self) -> dict:
@@ -343,37 +321,32 @@ class Lab:
             return self._lessons[1]
         groups, study = {}, []
         if self.m:
-            groups = turnuva.trade_groups(self._exam["islemler"], self.m) if self._exam else {}
+            groups = self._exam["gruplar"] if self._exam else {}
             study = self.news.study([(c.close_time, c.close / self.m.usd(c.close_time))
                                      for c in self.m.candles["1d"].get("BTC_TRY", [])])
-        les = self.t.lessons()
+        les, total = self.t.lessons(), self.t.total
         out = {"ayarlar": [{**x, "etiket": rapor.label(x["ayar"]),
                             "degerler": [{**r, "etiket": rapor.value(x["ayar"], r["deger"])} for r in x["degerler"]]}
                            for x in les],
-               "gruplar": groups, "haber": study, "notlar": rapor.notes(les, groups, self._exam, study, n)}
+               "gruplar": groups, "haber": study, "notlar": rapor.notes(les, groups, self._exam, study, total)}
         self._lessons = (n, out)
         return out
 
     def screen(self) -> dict:
         s, ex = self.t.state, self._exam
-        start = s["hedef"] - turnuva.SEASON_TRIALS
         speed = sum(self.speed) / len(self.speed) if self.speed else None
         top = sorted(self.t.trials.values(), key=lambda t: -t["skor"])[:10]
-        next_exam = max(0.0, s["son_sinav"] + turnuva.SEASON_DAYS * 86400 - time.time()) if s["son_sinav"] else 0.0
         return {
-            "surum": 1, "ts": int(time.time()), "is": self.busy, "guc": self.power(),
-            "canli": {"son": self.live_ok, "hata": self.live_error},
+            "surum": 2, "ts": int(time.time()), "is": self.busy, "guc": self.power(),
             "veri": self._data_summary, "haber": {**self._news_summary, "liste": self._news_items[:30]},
-            "sezon": {"no": s["no"], "deneme": len(self.t.trials), "sezonda": len(self.t.trials) - start,
-                      "hedef": turnuva.SEASON_TRIALS, "sn_deneme": round(speed, 2) if speed else None,
+            "sezon": {"no": s["no"], "deneme": self.t.total, "sezonda": len(self.t.trials), "hedef": s["hedef"],
+                      "sn_deneme": round(speed, 2) if speed else None,
                       "kalan_sn": round(self.t.pending * speed) if speed else None,
-                      "sinava_gun": round(next_exam / 86400, 1), "en_iyi": [
-                          {**{k: t[k] for k in ("id", "p", *turnuva.RESULT_COLS)}} for t in top]},
-            "sinav": {k: v for k, v in ex.items() if k != "islemler"} | {
-                "adaylar": [{k: v for k, v in r.items() if k != "haftalik"} for r in ex["adaylar"]]} if ex else None,
-            "testler": turnuva.TESTS,
-            "lig": {"tablo": self.league.tables, "gunluk": self.league.journal(), "dusenler": self.league.retired(),
-                    "sart_gun": 90, "sart_islem": 30},
+                      "en_iyi": [{k: t[k] for k in ("id", "p", *turnuva.RESULT_COLS)} for t in top]},
+            "sinav": {k: v for k, v in ex.items() if k not in ("islemler", "gruplar")} if ex else None,
+            "turlar": s["sinavlar"][-12:], "sinav_sayisi": len(s["sinavlar"]), "sinanan": len(s["sinanan"]),
+            "testler": turnuva.TESTS, "sampiyonlar": self.t.champions, "kiyaslar": self._refs,
+            "kasa": {"acilis": len(self.t.vault["acilis"]), "gecen": sum(x["gecti"] for x in self.t.vault["acilis"])},
             "dersler": self.lessons(), "etiketler": {"ad": rapor.LABELS, "deger": rapor.VALUES},
             "raporlar": self._report_list(),
         }
@@ -396,7 +369,7 @@ class Lab:
 
     def reports(self, force: bool = False) -> None:
         day, week = time.strftime("%Y-%m-%d"), time.strftime("%G-H%V")
-        if self.m is None or not self.league.tables or (not force and self.extra["gun"] == day):
+        if self.m is None or self.t.total < 200 or (not force and self.extra["gun"] == day):
             return
         screen = self.screen()
         rapor.daily(self.dir, screen)
@@ -415,20 +388,14 @@ class Lab:
             self.pause(30)
             return
         self.news_tick()
-        self.live_tick()
         self.sync_news_history()
-        self.reports()
         if self.stopping():
             return
+        self.reports()
         if self.t.pending:
             self.trial_batch()
-        elif self.t.exam_due():
-            if not self.exam():
-                self.pause(5)
         else:
-            self.close_pool()
-            self.status("Canlı lig izleniyor, yeni sınav günü bekleniyor", None, True)
-            self.pause(20)
+            self.exam()
 
     def run(self) -> None:
         errors = 0
@@ -449,17 +416,13 @@ class Lab:
             self.status("Kapalı", None, True)
 
 
-def _segment(m: Market, iv: str, sym: str) -> str:
-    """Boşlukla bölünmüş coinde en son parça."""
-    return max((k for k in m.candles[iv] if bot.base_symbol(k) == sym),
-               key=lambda k: m.candles[iv][k][-1].close_time, default=sym)
-
-
 def selftest(out: str) -> None:
     """CI: paketlenmiş exe'de ayrı süreçlerin gerçekten çalıştığını doğrular."""
     with cf.ProcessPoolExecutor(2) as ex:
         ok = list(ex.map(bot.key, [{"a": 1}, {"a": 2}])) == [bot.key({"a": 1}), bot.key({"a": 2})]
-    write_json(out, {"ok": ok and len(Dataset(os.path.dirname(out)).symbols) > 100})
+    write_json(out, {"ok": ok and all(
+        len(Dataset(os.path.dirname(out), market=k).symbols) > n for k, n in (("tr", 100), ("kuresel", 40)))
+        and len(NewsData(os.path.dirname(out)).history) > 3000})
 
 
 def main(argv: list[str]) -> None:
