@@ -19,7 +19,7 @@ const STRAT = { regime: "Rejim takibi", trend: "Trend takibi", meanrev: "Dipten 
 let api = null;
 let state = null;
 let settings = null;
-let view = "dashboard";
+let view = "league";
 
 async function call(name, ...args) {
   const res = await api[name](...args);
@@ -36,13 +36,14 @@ function toast(msg, err = false) {
 }
 
 // ---------- gezinme ----------
-const TITLES = { dashboard: "Panel", trades: "İşlemler", history: "Geçmiş test", learning: "Öğrenme", news: "Haberler", brain: "Akıllı ayar", settings: "Ayarlar", logs: "Kayıtlar" };
+const TITLES = { league: "Canlı lig", compare: "Karşılaştır", learn: "Ne öğrendik", exam: "Sınav", data: "Veri ve raporlar", dashboard: "Panel", trades: "İşlemler", history: "Geçmiş test", news: "Haberler", brain: "Akıllı ayar", settings: "Ayarlar", logs: "Kayıtlar" };
 function show(v) {
   view = v;
   $$(".nav-item").forEach((b) => b.classList.toggle("active", b.dataset.view === v));
   $$(".view").forEach((s) => s.classList.toggle("hidden", s.id !== `view-${v}`));
   $("#viewTitle").textContent = TITLES[v];
   if (v === "settings") loadSettings();
+  if (v in LAB_VIEWS) renderLab();
   render();
 }
 
@@ -265,27 +266,6 @@ function renderHistory() {
   $("#yearly").innerHTML = Object.entries(r.yillik || {}).map(([y, v]) => `<div class="param"><b class="${cls(v)}">${pct(v)}</b><span>${esc(y)}</span></div>`).join("");
 }
 
-function groupRows(d) {
-  return Object.entries(d || {}).map(([k, v]) => `<tr><td><b>${esc(k)}</b></td><td>${v.islem}</td><td>%${nf(v.basari, 0)}</td><td class="${cls(v.ortalama)}">${pct(v.ortalama)}</td></tr>`).join("");
-}
-
-function renderLearning() {
-  const l = state.learning || {};
-  const a = l.analysis;
-  const sw = $("#learnSwitch");
-  sw.classList.toggle("on", !!l.on);
-  sw.setAttribute("aria-checked", String(!!l.on));
-  $("#learnMsg").textContent = l.on ? `Çalışıyor: ${l.message}` : "Kapalı";
-  $("#lRounds").textContent = l.rounds || 0;
-  $("#lTrades").textContent = a ? `${a.islem} sahte işlem` : "";
-  $("#lWin").textContent = a && a.islem ? `%${nf(a.basari, 0)}` : "—";
-  $("#lAvg").textContent = a && a.islem ? `${pct(a.ort_kazanc)} / ${pct(a.ort_kayip)}` : "—";
-  $("#lCand").textContent = a ? a.umutlu_aday : 0;
-  $("#learnNotes").innerHTML = (a ? a.notlar : ["Öğrenme modunu açınca ilk analiz bir dakika içinde burada görünür."]).map((n) => `<li>${esc(n)}</li>`).join("");
-  $("#lCoin tbody").innerHTML = groupRows(a && a.coin);
-  $("#lYear tbody").innerHTML = groupRows(a && a.yil);
-}
-
 function renderNews() {
   const f = $("#newsFilter").value;
   const items = state.news.filter((n) => f === "all" || n.kind === f);
@@ -333,7 +313,7 @@ function renderLogs() {
 function render() {
   if (!state) return;
   renderHeader();
-  ({ dashboard: renderDashboard, trades: renderTrades, history: renderHistory, learning: renderLearning, news: renderNews, brain: renderBrain, logs: renderLogs }[view] || (() => {}))();
+  ({ dashboard: renderDashboard, trades: renderTrades, history: renderHistory, news: renderNews, brain: renderBrain, logs: renderLogs }[view] || (() => {}))();
 }
 
 async function poll() {
@@ -484,14 +464,6 @@ function bind() {
   });
   const yr = new Date().getFullYear();
   for (let y = yr; y > yr - 4; y--) $("#testYear").insertAdjacentHTML("beforeend", `<option value="${y}">${y} ve sonrası</option>`);
-  $("#learnSwitch").addEventListener("click", async (e) => {
-    const b = e.currentTarget, on = !(state && state.learning && state.learning.on);
-    b.disabled = true;
-    try { await call("set_learning", on); toast(on ? "Öğrenme modu açık, arkada çalışıyor." : "Öğrenme modu kapandı."); await poll(); }
-    catch (err) { toast(err.message, true); }
-    finally { b.disabled = false; }
-  });
-  $("#openReports").addEventListener("click", () => call("open_folder", "reports").catch((e) => toast(e.message, true)));
   $("#quitBtn").addEventListener("click", () => call("quit").catch((e) => toast(e.message, true)));
   bindWizard();
   $("#checkUpdate").addEventListener("click", () => checkUpdate(true));
@@ -519,15 +491,17 @@ function bind() {
     catch (e) { toast(e.message, true); }
   });
   $("#updateBtn").addEventListener("click", installUpdate);
-  window.addEventListener("resize", () => render());
+  window.addEventListener("resize", () => { render(); renderLab(); });
 }
 
 async function init() {
   api = window.pywebview.api;
   bind();
   try { const v = await call("version"); $("#version").textContent = `v${v.version}`; } catch (e) { /* yoksay */ }
-  await poll();
-  setInterval(poll, 3000);
+  await loadSettings();
+  poll();
+  setInterval(() => { if (!(view in LAB_VIEWS)) poll(); }, 3000);  // bot ekranları gizliyken gereksiz sorgu yok
+  initLab();
   checkUpdate(false);
   setInterval(() => checkUpdate(false), 6 * 3600 * 1000);
 }

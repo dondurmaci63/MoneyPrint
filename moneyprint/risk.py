@@ -19,6 +19,7 @@ class RiskManager:
     def __init__(self, settings: Settings):
         self.s = settings
         self.state = RiskState()
+        self._day_no, self._day = -1, ""
 
     # --- Kazancı yeniden yatırma -------------------------------------------
     def trading_capital(self, equity: float) -> float:
@@ -69,7 +70,10 @@ class RiskManager:
 
     # --- Günlük zarar limiti -----------------------------------------------
     def update_day(self, equity: float, now_ms: int) -> None:
-        day = datetime.fromtimestamp(now_ms / 1000, tz=timezone.utc).strftime("%Y-%m-%d")
+        if now_ms // 86_400_000 != self._day_no:
+            self._day_no = now_ms // 86_400_000
+            self._day = datetime.fromtimestamp(now_ms / 1000, tz=timezone.utc).strftime("%Y-%m-%d")
+        day = self._day
         if day != self.state.day:
             self.state = RiskState(day=day, day_start_equity=equity, halted=False)
         elif self.state.day_start_equity > 0:

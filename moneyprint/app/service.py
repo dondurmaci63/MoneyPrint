@@ -6,6 +6,7 @@ import collections
 import dataclasses
 import json
 import logging
+import os
 import threading
 import time
 import traceback
@@ -21,10 +22,11 @@ from . import market_data
 from . import news as newsmod
 from . import optimizer
 from . import secure
-from . import autostart, dataset, history_test, learning, wizard
+from . import autostart, dataset, history_test, wizard
+from .lab_process import LabProcess
 from .settings import DEFAULTS, SECRET_DEFAULTS, STRATEGY_KEYS, deep_merge, engine_settings, strategy_params, validate
 from .settings import warnings as settings_warnings
-from .storage import DataStore
+from .storage import DataStore, append_csv
 
 log = logging.getLogger("moneyprint")
 
@@ -222,11 +224,8 @@ class Service:
         self.dataset_status["last"] = int(self.store.read_json("veri_seti_durum.json", {}).get("last", 0))
         self.test_status = {"running": False, "message": ""}
         self.last_test = self.store.read_json("reports/gecmis_test.json", None)
-        self.learner = learning.Learner(self.store.folder)
-        self._learn_thread: threading.Thread | None = None
-        self._learn_stop = threading.Event()
-        self.learn_status = {"running": False, "message": "kapalı", "last": None, "forward": [],
-                             "analysis": self.store.read_json("reports/ogrenme/analiz.json", None)}
+        self._archive_old_learning()
+        self.lab = LabProcess(self.store.folder)
         self._telegram = TelegramNotifier()
         self._last_summary_day = self.store.read_json("gunluk_ozet.json", {}).get("day", "")
         self._attach_log_handler()
@@ -387,7 +386,7 @@ class Service:
 
     def _sync_dataset(self) -> None:
         try:
-            # sihirbaz ve öğrenme modu için varsayılan coinler ve USDT/TRY de her zaman iner
+            # sihirbaz için varsayılan coinler ve USDT/TRY de her zaman iner
             syms = list(dict.fromkeys(self.app["crypto"]["symbols"] + DEFAULTS["crypto"]["symbols"] + [CASH_SYMBOL]))
 
             def prog(i, n, label):
@@ -461,87 +460,28 @@ class Service:
         """Her testi ayrı dosyaya kaydeder; özetleri tek CSV'de biriktirir."""
         self.store.write_json(f"reports/testler/{time.strftime('%Y-%m-%d_%H%M%S')}_{kind}.json", data)
         if summary:
-            learning.append_csv(self.store.path("reports", f"{kind}_gunlugu.csv"),
+            append_csv(self.store.path("reports", f"{kind}_gunlugu.csv"),
                                 {"zaman": time.strftime("%Y-%m-%d %H:%M:%S"), **summary}, ["zaman", *summary])
 
-    # --- öğrenme modu --------------------------------------------------------------------
-    def set_learning(self, on: bool) -> bool:
-        with self._lock:
-            self.app["learning_mode"] = bool(on)
-            self.store.write_json("settings.json", self.app)
-        if on:
-            self._start_learning()
-            if not self.running and self.app["mode"] == "paper":
-                self.start()  # güncel fiyatlarla sahte işlem de sürsün; canlı mod asla kendiliğinden başlamaz
-        else:
-            self._stop_learning()
-        return bool(on)
+    # --- öğrenme modu (1.4) ---------------------------------------------------------------
+    # Ayrı süreçte çalışır; settings.json'ı ne okur ne yazar. Açık/kapalı ve güç bilgisi kendi klasöründedir.
+    def _archive_old_learning(self) -> None:
+        old, new = self.store.path("reports", "ogrenme"), self.store.path("reports", "ogrenme_1.3_arsiv")
+        if os.path.isdir(old) and not os.path.exists(new):
+            try:
+                os.rename(old, new)
+            except OSError as exc:  # dosya açık olabilir; bir sonraki açılışta yeniden denenir
+                log.info("Eski öğrenme sonuçları arşivlenemedi: %s", exc)
 
     def resume(self) -> None:
-        """Uygulama açılınca: açık bırakılan öğrenme modunu ve otomatik başlatmayı devam ettirir."""
-        if self.app.get("learning_mode"):
-            self.set_learning(True)
-        if self.app.get("autorun") and not self.running:
-            self.start()
+        """Uygulama açılınca öğrenmeyi sürdürür. 1.4'te ana bot ekranı gizli olduğundan bot kendiliğinden başlamaz:
+        görünmeyen bir bot (hele canlı modda) arkada işlem yapmamalı."""
+        if self.lab.on:
+            self.lab.start()
 
     def shutdown(self) -> None:
-        self._stop_learning()
+        self.lab.close()
         self.stop()
-
-    def _start_learning(self) -> None:
-        with self._lock:
-            if self._learn_thread and self._learn_thread.is_alive():
-                return
-            # her iş parçacığı kendi durdurma işaretini kullanır: hızlı kapat-aç'ta iki döngü birlikte çalışmaz
-            self._learn_stop = threading.Event()
-            self._learn_thread = threading.Thread(target=self._learn_loop, args=(self._learn_stop,),
-                                                  name="moneyprint-learn", daemon=True)
-            self._learn_thread.start()
-
-    def _stop_learning(self) -> None:
-        with self._lock:
-            t, self._learn_thread = self._learn_thread, None
-            self._learn_stop.set()
-        if t and t is not threading.current_thread():
-            t.join(timeout=20)
-        self.learn_status.update(running=False, message="kapalı")
-
-    def _learn_loop(self, stop: threading.Event) -> None:
-        data, loaded = {}, 0.0
-        self.learn_status.update(running=True, message="başlıyor")
-        while not stop.is_set():
-            wait = 15.0
-            try:
-                if time.time() - loaded > 3600 or not data:
-                    data, loaded = self._load(DEFAULTS["crypto"]["symbols"], "1d"), time.time()
-                if len(data) < 3:
-                    data = {}
-                    if not self._fetchers:
-                        self.sync_dataset_async()
-                    self.learn_status["message"] = "veri setinin inmesini bekliyor"
-                else:
-                    self._learn_once(data)
-            except Exception as exc:  # noqa: BLE001
-                self.learn_status["message"] = f"hata: {exc}"
-                log.warning("Öğrenme turu hatası: %s", traceback.format_exc(limit=3))
-                wait = 60.0
-            stop.wait(wait)
-
-    def _learn_once(self, data: dict) -> dict:
-        base = dataclasses.replace(engine_settings(self.app, self.secrets, "crypto"), interval="1d")
-        current = strategy_params(self.app, "crypto")
-        row = self.learner.step(base, current, data)
-        n = self.learner.state["tur"]
-        self.learn_status.update(message=f"{n}. deneme: {row['baslangic']} → {row['bitis']}", last=row)
-        if n % 10 == 1 or not self.learn_status["analysis"]:
-            trades = self.store.query("SELECT * FROM trades WHERE mode='paper' ORDER BY id")
-            self.learn_status["analysis"] = self.learner.analyze(trades)
-        today = time.strftime("%Y-%m-%d")
-        if self.learner.state.get("ileri_gun") != today:
-            self.learner.state["ileri_gun"] = today
-            self.learn_status["forward"] = self.learner.forward_test(base, data)
-            self.learner.save()
-        return row
 
     def daily_summary(self) -> str:
         st = self.state()
@@ -627,9 +567,8 @@ class Service:
                 def prog(i, n, m=m):
                     self.opt_status.update(progress=int(i / n * 100), message=f"{MARKET_NAMES[m]}: {i}/{n}")
 
-                extra = self.learner.best_candidates()  # öğrenme modunun umut veren adayları
-                res = optimizer.optimize(base, data, current, trials=40, progress=prog, extra=extra)
-                learning.append_csv(self.store.path("reports", "optimizasyon_gunlugu.csv"), {
+                res = optimizer.optimize(base, data, current, trials=40, progress=prog)
+                append_csv(self.store.path("reports", "optimizasyon_gunlugu.csv"), {
                     "zaman": time.strftime("%Y-%m-%d %H:%M:%S"), "benimsendi": int(res.adopted),
                     "test_skoru": round(res.test_score, 2), "test_getirisi": round(res.test_return, 2),
                     "ayar": json.dumps(res.params, sort_keys=True), "not": res.note},
@@ -686,8 +625,6 @@ class Service:
             "history_test": self.last_test,
             "test_status": self.test_status,
             "warnings": settings_warnings(self.app),
-            "learning": {**self.learn_status, "on": bool(self.app.get("learning_mode")),
-                         "rounds": self.learner.state["tur"]},
             "last_refresh": int(self.last_refresh),
             "secure_keys": secure.available(),
             "folder": self.store.folder,

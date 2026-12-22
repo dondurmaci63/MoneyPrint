@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>MoneyPrint</title>
 <link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="lab.css">
 </head>
 <body>
 <div class="app">
@@ -17,7 +18,15 @@
       </div>
     </div>
     <nav class="nav">
-      <button class="nav-item active" data-view="dashboard"><span class="ico">◧</span>Panel</button>
+      <button class="nav-item active" data-view="league"><span class="ico">◉</span>Canlı lig</button>
+      <button class="nav-item" data-view="compare"><span class="ico">⇄</span>Karşılaştır</button>
+      <button class="nav-item" data-view="learn"><span class="ico">✦</span>Ne öğrendik</button>
+      <button class="nav-item" data-view="exam"><span class="ico">✓</span>Sınav</button>
+      <button class="nav-item" data-view="data"><span class="ico">≡</span>Veri ve raporlar</button>
+    </nav>
+    <!-- 1.4 yalnızca öğrenme modu. Bot ekranları ileride kullanılmak üzere duruyor, menüde görünmez. -->
+    <nav class="nav hidden" id="botNav">
+      <button class="nav-item" data-view="dashboard"><span class="ico">◧</span>Panel</button>
       <button class="nav-item" data-view="trades"><span class="ico">⇄</span>İşlemler</button>
       <button class="nav-item" data-view="history"><span class="ico">◷</span>Geçmiş test</button>
       <button class="nav-item" data-view="learning"><span class="ico">◉</span>Öğrenme</button>
@@ -41,21 +50,107 @@
   <main class="main">
     <header class="topbar">
       <div class="top-left">
-        <h1 id="viewTitle">Panel</h1>
-        <span class="badge" id="modeBadge">PAPER</span>
-        <span class="badge badge-dim" id="marketBadge">Binance TR</span>
+        <h1 id="viewTitle">Canlı lig</h1>
+        <span class="badge">SAHTE PARA</span>
+        <span class="badge hidden" id="modeBadge">PAPER</span>
+        <span class="badge badge-dim hidden" id="marketBadge">Binance TR</span>
       </div>
       <div class="top-right">
-        <span class="status" id="statusDot"><i></i><span id="statusText">Durdu</span></span>
-        <button class="btn btn-green" id="toggleBtn">▶ Başlat</button>
+        <div class="seg seg-sm" id="power" title="Bilgisayar kullanımı">
+          <button type="button" data-v="hafif">Hafif</button><button type="button" data-v="normal">Normal</button><button type="button" data-v="tam">Tam güç</button>
+        </div>
+        <span class="status" id="labDot"><i></i><span id="labText">Hazırlanıyor</span></span>
+        <button class="switch" id="labSwitch" role="switch" aria-checked="false" aria-label="Öğrenme modu"><i></i></button>
+        <span class="status hidden" id="statusDot"><i></i><span id="statusText">Durdu</span></span>
+        <button class="btn btn-green hidden" id="toggleBtn">▶ Başlat</button>
       </div>
     </header>
 
     <div id="toast" class="toast hidden"></div>
     <div id="warnBox" class="callout callout-warn hidden"></div>
 
+    <!-- CANLI LİG -->
+    <section class="view" id="view-league">
+      <div class="card now">
+        <ol class="steps" id="steps"></ol>
+        <div class="now-line"><b id="nowText">Başlıyor…</b><span class="muted" id="nowEta"></span></div>
+        <div class="bar"><i id="nowBar"></i></div>
+        <div class="small neg" id="liveErr"></div>
+      </div>
+      <div class="kpis">
+        <div class="kpi"><div class="kpi-label">Denenen ayar</div><div class="kpi-value" id="kTrials">0</div><div class="kpi-sub" id="kTrialsSub"></div></div>
+        <div class="kpi"><div class="kpi-label">Sınavı geçen</div><div class="kpi-value" id="kPassed">—</div><div class="kpi-sub" id="kPassedSub"></div></div>
+        <div class="kpi"><div class="kpi-label">Öndeki bot</div><div class="kpi-value" id="kLead">—</div><div class="kpi-sub" id="kLeadSub"></div></div>
+        <div class="kpi"><div class="kpi-label">Kazanan</div><div class="kpi-value" id="kWinner">Henüz yok</div><div class="kpi-sub" id="kWinnerSub"></div></div>
+      </div>
+      <div class="card">
+        <div class="card-head"><h3>Lig tablosu</h3><span class="muted small" id="leagueHint"></span></div>
+        <table class="table league" id="leagueTable"><thead><tr><th></th><th>Bot</th><th>Durum</th><th>Getiri (TL)</th><th>Getiri ($)</th><th>En büyük düşüş</th><th>İşlem</th><th>Süre</th><th>Gidişat</th></tr></thead><tbody></tbody></table>
+        <div class="empty" id="leagueEmpty">Veri seti indikten sonra botlar burada yarışmaya başlar.</div>
+      </div>
+      <div class="card hidden" id="botCard"></div>
+      <div class="card">
+        <div class="card-head"><h3>İşlem günlüğü</h3><span class="muted small">Her bot neden aldı, neden sattı?</span></div>
+        <table class="table" id="journal"><thead><tr><th>Zaman</th><th>Bot</th><th></th><th>Coin</th><th>Fiyat</th><th>Sonuç</th><th>Neden</th></tr></thead><tbody></tbody></table>
+        <div class="empty" id="journalEmpty">Henüz işlem yok. Botlar uygun fırsatı bekliyor.</div>
+      </div>
+    </section>
+
+    <!-- KARŞILAŞTIR -->
+    <section class="view hidden" id="view-compare">
+      <div class="card">
+        <div class="card-head"><h3>Botları yan yana koy</h3><span class="muted small">En çok 4 seçim</span></div>
+        <div class="chips" id="cmpChips"></div>
+        <div class="legend" id="cmpLegend"></div>
+        <div class="chart-wrap"><canvas id="cmpChart"></canvas><div class="tip hidden" id="cmpTip"></div></div>
+        <div class="empty hidden" id="cmpChartEmpty">Grafik için en az iki ölçüm gerekiyor, birazdan oluşur.</div>
+      </div>
+      <div class="card"><div class="card-head"><h3>Sonuçlar ve ayarlar</h3><span class="muted small">Farklı olan ayarlar vurgulanır</span></div>
+        <div class="scroll"><table class="table" id="cmpGrid"></table></div></div>
+    </section>
+
+    <!-- NE ÖĞRENDİK -->
+    <section class="view hidden" id="view-learn">
+      <div class="card"><div class="card-head"><h3>Kısaca</h3></div><ul class="notes" id="lessonNotes"></ul></div>
+      <div class="card"><div class="card-head"><h3>Hangi ayar işe yarıyor?</h3><span class="muted small">Ortanca puan: yüksek olan daha iyi, USDT'de beklemek yaklaşık 0</span></div>
+        <div id="effects" class="effects"></div></div>
+      <div class="grid-2 even">
+        <div class="card"><div class="card-head"><h3>Piyasa türü ve yıl</h3></div><div id="gMarket"></div></div>
+        <div class="card"><div class="card-head"><h3>Coinler</h3></div><div id="gCoin"></div></div>
+        <div class="card"><div class="card-head"><h3>Nasıl sattı?</h3></div><div id="gExit"></div></div>
+        <div class="card"><div class="card-head"><h3>Haberden sonraki 7 gün</h3><span class="muted small">BTC, dolar bazında</span></div><div id="gNews"></div></div>
+      </div>
+    </section>
+
+    <!-- SINAV -->
+    <section class="view hidden" id="view-exam">
+      <div class="card"><div class="card-head"><h3>Bir ayar güvenilir sayılmadan önce 6 testten geçer</h3></div><div class="tests" id="testList"></div></div>
+      <div class="card"><div class="card-head"><h3 id="examTitle">Sınav sonuçları</h3><span class="muted small" id="examHint"></span></div>
+        <div class="callout" id="examNote"></div>
+        <div class="scroll"><table class="table" id="examTable"><thead></thead><tbody></tbody></table></div></div>
+      <div class="card"><div class="card-head"><h3>Elemede şu an önde olanlar</h3><span class="muted small">Sınava girmeden bu puanlara güvenilmez</span></div>
+        <table class="table" id="topTable"><thead><tr><th>Ayar</th><th>Puan</th><th>Yıllık ($)</th><th>En büyük düşüş</th><th>Düşen piyasada yıllık</th><th>İşlem</th></tr></thead><tbody></tbody></table></div>
+    </section>
+
+    <!-- VERİ VE RAPORLAR -->
+    <section class="view hidden" id="view-data">
+      <div class="grid-2 even">
+        <div class="card"><div class="card-head"><h3>Veri seti</h3><button class="btn btn-ghost btn-sm" id="openData">Klasörü aç</button></div><div class="params" id="dataBox"></div></div>
+        <div class="card"><div class="card-head"><h3>Haber verisi</h3></div><div class="params" id="newsBox"></div><div class="small neg" id="newsErr"></div>
+          <p class="muted small">Kaynaklar: Binance ve Binance TR (fiyat), GDELT Project (haber tonu), Alternative.me (korku ve açgözlülük endeksi), haber siteleri.</p></div>
+      </div>
+      <div class="card"><div class="card-head"><h3>Raporlar</h3><button class="btn btn-gold btn-sm" id="openLab">Rapor klasörünü aç</button></div>
+        <p class="muted">Günlük ve haftalık raporlar kendiliğinden yazılır. Bütün denemeler, sınavlar ve işlemler ayrıntılı tablo olarak aynı klasörde durur.</p>
+        <div id="reportList" class="chips"></div></div>
+      <div class="card"><div class="card-head"><h3>Uygulama</h3></div>
+        <div class="folder-row"><span class="muted">Klasör</span><code id="labFolder"></code><button class="btn btn-ghost btn-sm" id="labChoose">Değiştir</button></div>
+        <label class="check-row"><input type="checkbox" id="labAuto"> Windows açılınca uygulamayı başlat</label></div>
+      <div class="card"><div class="card-head"><h3>Son haberler</h3></div><div id="labNews" class="list news-list"></div></div>
+      <div class="card"><div class="card-head"><h3>Ligden ayrılanlar</h3><span class="muted small">Sonuçları silinmez</span></div><div id="retired"></div></div>
+    </section>
+
     <!-- PANEL -->
-    <section class="view" id="view-dashboard">
+    <section class="view hidden" id="view-dashboard">
       <div class="kpis">
         <div class="kpi"><div class="kpi-label">Toplam değer</div><div class="kpi-value" id="kEquity">—</div><div class="kpi-sub" id="kBudget"></div></div>
         <div class="kpi"><div class="kpi-label">Kâr / zarar</div><div class="kpi-value" id="kPnl">—</div><div class="kpi-sub" id="kPnlPct"></div></div>
@@ -173,32 +268,6 @@
           <tbody></tbody>
         </table>
         <div class="empty hidden" id="cmpEmpty">Testi çalıştırınca dört strateji burada kıyaslanır.</div>
-      </div>
-    </section>
-
-    <!-- ÖĞRENME -->
-    <section class="view hidden" id="view-learning">
-      <div class="card learn-hero">
-        <div>
-          <h3>Öğrenme modu</h3>
-          <div class="muted">Açıkken uygulama arkada sürekli sahte parayla işlem yapar, ayarını rakip ayarlarla yarıştırır ve hatalarını analiz eder. Pencereyi kapatırsan simge durumunda çalışmaya devam eder. Gerçek para kullanmaz.</div>
-          <div class="small" id="learnMsg"></div>
-        </div>
-        <button class="switch" id="learnSwitch" role="switch" aria-checked="false" aria-label="Öğrenme modu"><i></i></button>
-      </div>
-      <div class="kpis">
-        <div class="kpi"><div class="kpi-label">Deneme</div><div class="kpi-value" id="lRounds">0</div><div class="kpi-sub" id="lTrades"></div></div>
-        <div class="kpi"><div class="kpi-label">Başarı oranı</div><div class="kpi-value" id="lWin">—</div><div class="kpi-sub">kârla kapanan sahte işlem</div></div>
-        <div class="kpi"><div class="kpi-label">Kazanç / kayıp</div><div class="kpi-value" id="lAvg">—</div><div class="kpi-sub">işlem başına ortalama</div></div>
-        <div class="kpi"><div class="kpi-label">Umut veren ayar</div><div class="kpi-value" id="lCand">0</div><div class="kpi-sub">optimizasyonda ayrıca sınanır</div></div>
-      </div>
-      <div class="card"><div class="card-head"><h3>Ne öğrendi?</h3><button class="btn btn-ghost btn-sm" id="openReports">Rapor klasörünü aç</button></div>
-        <ul id="learnNotes" class="notes"></ul></div>
-      <div class="grid-2">
-        <div class="card"><div class="card-head"><h3>Coin bazında</h3></div>
-          <table class="table" id="lCoin"><thead><tr><th>Coin</th><th>İşlem</th><th>Başarı</th><th>Ortalama</th></tr></thead><tbody></tbody></table></div>
-        <div class="card"><div class="card-head"><h3>Yıl bazında</h3></div>
-          <table class="table" id="lYear"><thead><tr><th>Yıl</th><th>İşlem</th><th>Başarı</th><th>Ortalama</th></tr></thead><tbody></tbody></table></div>
       </div>
     </section>
 
@@ -424,6 +493,7 @@
     <div id="wizResult" class="hidden"></div>
   </div>
 </div>
+<script src="lab.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

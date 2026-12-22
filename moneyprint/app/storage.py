@@ -49,6 +49,16 @@ CREATE INDEX IF NOT EXISTS idx_news_pub ON news(published);
 """
 
 
+def append_csv(path: str, row: dict, fields: Sequence[str]) -> None:
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    fresh = not os.path.exists(path) or os.path.getsize(path) == 0
+    with open(path, "a", encoding="utf-8-sig" if fresh else "utf-8", newline="") as f:
+        w = csv.DictWriter(f, fieldnames=list(fields), extrasaction="ignore")
+        if fresh:
+            w.writeheader()
+        w.writerow(row)
+
+
 class DataStore:
     def __init__(self, folder: str):
         self.folder = os.path.abspath(folder)

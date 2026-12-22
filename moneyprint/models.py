@@ -3,7 +3,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)  # yüz binlerce mum bellekte tutulur
 class Candle:
     open_time: int  # ms
     open: float

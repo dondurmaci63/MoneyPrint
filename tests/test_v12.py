@@ -43,7 +43,7 @@ def cycle(n=900, seed=1):
 
 
 def test_version_and_crypto_only_defaults():
-    assert __version__.startswith("1.3.")
+    assert __version__.startswith("1.4.")
     app = validate({})
     assert app["market"] == "crypto"
     assert app["strategy"]["strategy_name"] == "regime"

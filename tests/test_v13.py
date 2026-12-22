@@ -2,12 +2,10 @@
 
 import csv
 import dataclasses
-import json
-import time
 
 import pytest
 
-from moneyprint.app import history_test, learning, optimizer, wizard
+from moneyprint.app import history_test, optimizer, wizard
 from moneyprint.app.service import Service
 from moneyprint.app.settings import DEFAULTS, engine_settings, strategy_params, validate, warnings
 from moneyprint.backtest import run_backtest
@@ -119,52 +117,8 @@ def test_wizard_without_data_uses_fallback():
     assert r["results"] == [] and r["settings"]["risk"]["exposure"] == 0.5
 
 
-# --- öğrenme ----------------------------------------------------------------------
-def test_learner_writes_files_and_analysis(tmp_path):
-    lr = learning.Learner(str(tmp_path), seed=1)
-    data, cur = market(), dict(DEFAULTS["strategy"])
-    for _ in range(12):
-        lr.step(base(), cur, data)
-    a = lr.analyze([{"side": "sell", "pnl": 5}, {"side": "sell", "pnl": -1}, {"side": "buy", "pnl": 0}])
-    d = tmp_path / "reports" / "ogrenme"
-    with open(d / "denemeler.csv", encoding="utf-8-sig") as f:
-        assert len(list(csv.DictReader(f))) == 12
-    assert a["tur"] == 12 and a["islem"] > 0 and a["bot_basari"] == 50.0
-    assert json.loads((d / "analiz.json").read_text(encoding="utf-8"))["coin"]
-    assert "Öğrenme modu analizi" in (d / "analiz.md").read_text(encoding="utf-8")
-    assert learning.Learner(str(tmp_path)).state["tur"] == 12  # kapat-aç sonrası devam eder
-
-
-def test_learner_scores_only_training_period(tmp_path):
-    """Adaylar optimizasyonun test dönemini görmemeli, yoksa o test anlamsızlaşır."""
-    lr = learning.Learner(str(tmp_path), seed=2)
-    data = market()
-    axis = [c.close_time for c in data["BTC_TRY"]]
-    cut = axis[int(len(axis) * optimizer.FOLDS[0])]
-    seen = set()
-    for _ in range(40):
-        scene, start, scored = lr._scene(data)
-        end = max(v[-1].close_time for v in scene.values())
-        assert start < end and scored == (end < cut)
-        seen.add(scored)
-    assert seen == {True, False}
-
-
-def test_best_candidates_need_many_wins(tmp_path):
-    lr = learning.Learner(str(tmp_path))
-    lr.state["adaylar"] = {'{"a": 1}': [5] * 8, '{"b": 1}': [50, 50], '{"c": 1}': [30] + [-1] * 9}
-    assert lr.best_candidates() == [{"a": 1}]
-
-
-def test_forward_test_only_uses_new_candles(tmp_path):
-    lr = learning.Learner(str(tmp_path))
-    data = market()
-    assert lr.forward_test(base(), data) == []  # başlangıçtan sonra mum yok
-    lr.state["baslangic"] = data["BTC_TRY"][-60].close_time
-    assert len(lr.forward_test(base(), data)) == 4
-
-
-def test_service_learning_mode_and_reports(tmp_path):
+# --- raporlar -----------------------------------------------------------------------
+def test_service_reports(tmp_path):
     data = market()
     svc = Service(str(tmp_path), fetchers={"crypto": lambda s, i: data[s]})
     svc.save_settings({"news": {"enabled": False}, "auto_optimize": False,
@@ -172,17 +126,7 @@ def test_service_learning_mode_and_reports(tmp_path):
     svc.refresh_data = lambda: {}
     for s, cs in data.items():
         svc.store.save_candles("crypto", s, "1d", cs)
-    svc.set_learning(True)
-    try:
-        deadline = time.time() + 20
-        while time.time() < deadline and not svc.learner.state["tur"]:
-            time.sleep(0.05)
-        assert svc.learner.state["tur"] >= 1 and svc.running
-        assert svc.state()["learning"]["on"]
-    finally:
-        svc.set_learning(False)
-        svc.shutdown()
-    assert not svc.state()["learning"]["running"]
+    svc.shutdown()
     svc._history_test()
     assert svc.last_test["karsilastirma"], svc.test_status
     res = svc.best_settings({"goal": "dengeli", "max_drawdown": 0.5, "budget": 2000}, apply=True)
@@ -190,16 +134,6 @@ def test_service_learning_mode_and_reports(tmp_path):
     names = [p.name for p in (tmp_path / "reports" / "testler").iterdir()]
     assert any("gecmis_test" in n for n in names) and any("en_iyi_ayarlar" in n for n in names)
     assert (tmp_path / "reports" / "gecmis_test_gunlugu.csv").exists()
-
-
-def test_learning_never_starts_live_bot(tmp_path):
-    svc = Service(str(tmp_path), fetchers={"crypto": lambda s, i: []})
-    svc.save_settings({"mode": "live"}, {"binance_tr_api_key": "k", "binance_tr_api_secret": "s"})
-    svc.set_learning(True)
-    try:
-        assert not svc.running
-    finally:
-        svc.set_learning(False)
 
 
 def test_usdt_cash_survives_restart(tmp_path):

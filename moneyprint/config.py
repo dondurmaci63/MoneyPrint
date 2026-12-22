@@ -63,6 +63,7 @@ class Settings:
     regime_sell_votes: int = 1  # en fazla bu kadar EMA fiyatın altında kalırsa sat
     cash_usdt: bool = False  # boştaki TL'yi USDT_TRY ile USDT'de tut
     vol_target: float = 0.0  # >0: pozisyonu oynaklığa göre ayarla (hedef günlük ATR oranı, ör. 0.04)
+    random_seed: int = 0  # yalnızca zar atan kıyas botu
     # Pozisyon boyutu: "risk" = stop mesafesine göre, "allocation" = sermayenin sabit payı
     sizing: str = "risk"
     ema_fast: int = 12

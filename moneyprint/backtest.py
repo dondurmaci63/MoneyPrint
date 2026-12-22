@@ -51,20 +51,33 @@ def _hold(price: float):
 
 
 def run_backtest(settings: Settings, data: dict[str, Sequence[Candle]], start_ts: int = 0,
-                 sentiment=None) -> Engine:
+                 sentiment=None, *, end_ts: int | None = None, slippage: float = 0.0005, allow=None,
+                 prepare=None, close_end: bool = True, delist_ms: int = 0) -> Engine:
     """Tüm semboller zaman sırasına göre birlikte oynatılır.
 
     start_ts verilirse bu zamandan önceki mumlar sadece göstergelerin ısınması için kullanılır,
     işlem açılmaz (ileriye dönük test için).
+
+    end_ts: bu zamandan sonraki mumlar hiç oynatılmaz. allow(sembol, ts): False ise yeni alış yok (satış serbest).
+    prepare(strateji, sembol, mumlar): göstergeleri önbellekten vermek için. close_end=False açık pozisyonları
+    açık bırakır (canlı lig). delist_ms>0: verisi bu kadar erken biten coin son mumunda satılır.
     """
-    broker = PaperBroker(settings.initial_capital, settings.fee_rate)
+    broker = PaperBroker(settings.initial_capital, settings.fee_rate, slippage)
     engine = Engine(settings, broker, sentiment=sentiment)
-    timeline = sorted({c.close_time for candles in data.values() for c in candles if c.close_time >= start_ts})
+    timeline = sorted({c.close_time for candles in data.values() for c in candles
+                       if c.close_time >= start_ts and (end_ts is None or c.close_time <= end_ts)})
     cash_prices = {c.close_time: c.close for c in data.get(CASH_SYMBOL, [])} if settings.cash_usdt else {}
     data = {k: v for k, v in data.items() if k != CASH_SYMBOL}
     index = {sym: 0 for sym in data}
     # Göstergeler her sembol için tüm seride bir kez hesaplanır (çok daha hızlı)
-    prepared = {sym: engine.strategy.prepare(candles) for sym, candles in data.items()}
+    prepared = {sym: prepare(engine.strategy, sym, candles) if prepare else engine.strategy.prepare(candles)
+                for sym, candles in data.items()}
+
+    def decide(sym, d, j, ts, in_pos):
+        if not in_pos and allow is not None and not allow(sym, ts):
+            return _hold(d["close"][j])
+        return engine.strategy.at(d, j, in_pos)
+
     warm = engine.strategy.warmup
     for ts in timeline:
         if ts in cash_prices:
@@ -85,11 +98,22 @@ def run_backtest(settings: Settings, data: dict[str, Sequence[Candle]], start_ts
                     engine.on_candles(sym, window, signal=lambda _p: _hold(candles[j].close))
                     continue
                 d = prepared[sym]
+                if allow is not None and sym not in engine.positions and not allow(sym, ts):
+                    engine.last_prices[sym] = candles[j].close  # listede olmayan coin: hızlı geç
+                    continue
                 window = candles[max(0, j - 60): j + 1]
-                engine.on_candles(sym, window, signal=lambda in_pos, d=d, j=j: engine.strategy.at(d, j, in_pos))
+                engine.on_candles(sym, window, signal=lambda in_pos, sym=sym, d=d, j=j, ts=ts: decide(sym, d, j, ts, in_pos))
+                if delist_ms and i == len(candles) and sym in engine.positions and timeline[-1] - ts > delist_ms:
+                    engine._close(sym, candles[j].close, candles[j].close_time, "listeden kalktı")
+        if allow is not None:
+            engine.mark(ts)
+    if not close_end:
+        if timeline:
+            engine.equity_curve.append((timeline[-1], engine.equity()))
+        return engine
     # açık pozisyonları son fiyattan kapat
     for sym in list(engine.positions):
-        last = data[sym][-1]
+        last = data[sym][index[sym] - 1]
         engine._close(sym, last.close, last.close_time, "test sonu")
     if engine.usdt_qty > 0:
         engine.unpark_cash(float("inf"))
