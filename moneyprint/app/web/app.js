@@ -19,7 +19,7 @@ const STRAT = { regime: "Rejim takibi", trend: "Trend takibi", meanrev: "Dipten 
 let api = null;
 let state = null;
 let settings = null;
-let view = "league";
+let view = "train";
 
 async function call(name, ...args) {
   const res = await api[name](...args);
@@ -36,7 +36,7 @@ function toast(msg, err = false) {
 }
 
 // ---------- gezinme ----------
-const TITLES = { league: "Canlı lig", compare: "Karşılaştır", learn: "Ne öğrendik", exam: "Sınav", data: "Veri ve raporlar", dashboard: "Panel", trades: "İşlemler", history: "Geçmiş test", news: "Haberler", brain: "Akıllı ayar", settings: "Ayarlar", logs: "Kayıtlar" };
+const TITLES = { train: "Eğitim", compare: "Karşılaştır", learn: "Ne öğrendik", exam: "Sınav", data: "Veri ve raporlar", dashboard: "Panel", trades: "İşlemler", history: "Geçmiş test", news: "Haberler", brain: "Akıllı ayar", settings: "Ayarlar", logs: "Kayıtlar" };
 function show(v) {
   view = v;
   $$(".nav-item").forEach((b) => b.classList.toggle("active", b.dataset.view === v));

@@ -1,29 +1,34 @@
 """Haber verisi: geçmiş haber tonu, korku endeksi ve bugünden itibaren biriken haber arşivi.
 
-Geçmiş (2020'den bugüne, günlük):
-  haber/ton_gecmisi.csv    GDELT'in dünya basınından ölçtüğü ton (olumlu/olumsuz) ve haber yoğunluğu
-  haber/korku_endeksi.csv  Alternative.me Korku & Açgözlülük Endeksi
+Geçmiş (günlük):
+  haber/ton_gecmisi.csv    GDELT'in dünya basınından ölçtüğü ton (olumlu/olumsuz) ve haber yoğunluğu, 2017'den bugüne.
+                           2026 sonuna kadarı uygulamayla gelir (haber_gecmisi.csv), yalnızca yeni günler iner.
+  haber/korku_endeksi.csv  Alternative.me Korku & Açgözlülük Endeksi, 2018'den bugüne
+  haber/fonlama.csv        Binance BTC vadeli fonlama oranı (günlük ortalama, %), 2020'den bugüne
 Güncel:
   haber/arsiv-YYYY-MM.csv  toplanan her haber: yayın zamanı, uygulamanın gördüğü zaman, puan, ilgili coinler
 
 Geleceği görmemek için D gününün değeri ancak D+1 günü bittikten sonra kullanılır: GDELT zamanı yayın saatine
 tam denk gelmeyebilir ve gün içindeki değer gün bitmeden bilinemez.
-Kaynaklar: GDELT Project (gdeltproject.org), Alternative.me.
+Kaynaklar: The GDELT Project (https://www.gdeltproject.org), Alternative.me, data.binance.vision.
 """
 
 from __future__ import annotations
 
 import bisect
+import concurrent.futures as cf
 import csv
 import io
 import logging
 import os
 import statistics
 import time
+import zipfile
 
 import requests
 
 from ..app import news as newsmod
+from ..app.dataset import months_back
 from .veri import read_json, write_atomic, write_json
 
 log = logging.getLogger("moneyprint.lab")
@@ -31,7 +36,9 @@ log = logging.getLogger("moneyprint.lab")
 DAY = 86_400_000
 GDELT = "https://api.gdeltproject.org/api/v2/doc/doc"
 FNG = "https://api.alternative.me/fng/"
-FIRST_YEAR = 2020
+FUNDING = "https://data.binance.vision/data/futures/um/monthly/fundingRate/BTCUSDT/BTCUSDT-fundingRate-{}.zip"
+PACKED = os.path.join(os.path.dirname(os.path.abspath(__file__)), "haber_gecmisi.csv")
+FIRST_YEAR = 2017
 PAUSE = 20.0  # GDELT en fazla 5 saniyede bir istek istiyor
 QUERIES = {
     "genel": "(bitcoin OR cryptocurrency OR ethereum) sourcelang:english",
@@ -61,8 +68,11 @@ class NewsData:
         self.session = session or requests
         self.pause = pause
         self.state = read_json(os.path.join(self.dir, "durum.json"), {"son": 0, "hata": ""})
-        self.history = self._read("ton_gecmisi.csv")
+        self.history = self._read(PACKED)  # os.path.join tam yolu olduğu gibi bırakır
+        for d, v in self._read("ton_gecmisi.csv").items():
+            self.history.setdefault(d, {}).update(v)
         self.fear = {k: v["endeks"] for k, v in self._read("korku_endeksi.csv").items() if "endeks" in v}
+        self.funding = {k: v["oran"] for k, v in self._read("fonlama.csv").items() if "oran" in v}
 
     def path(self, *p: str) -> str:
         return os.path.join(self.dir, *p)
@@ -115,9 +125,13 @@ class NewsData:
         return finished
 
     def _start(self, name: str, now: float) -> str:
-        """İlk seferde bütün geçmiş, sonra yalnızca son 60 gün."""
-        full = sum(name in v for v in self.history.values()) > 1000
-        return time.strftime("%Y%m%d000000", time.gmtime(now - 60 * 86400)) if full else f"{FIRST_YEAR}0101000000"
+        """Elde geçmiş varsa son bilinen günün bir hafta öncesinden, yoksa baştan."""
+        days = [d for d, v in self.history.items() if name in v]
+        if len(days) < 1000:
+            return f"{FIRST_YEAR}0101000000"
+        import calendar
+        last = calendar.timegm(time.strptime(max(days), "%Y-%m-%d"))
+        return time.strftime("%Y%m%d000000", time.gmtime(min(last, now) - 7 * 86400))
 
     def _timeline(self, query: str, mode: str, start: str, now: float) -> dict[str, float]:
         r = self.session.get(GDELT, timeout=60, params={
@@ -127,13 +141,47 @@ class NewsData:
         return parse_timeline(r.json())
 
     def _sync_fear(self) -> None:
-        r = self.session.get(FNG, params={"limit": 0}, timeout=30)
+        r = self.session.get(FNG, params={"limit": 0 if len(self.fear) < 1000 else 60}, timeout=30)
         r.raise_for_status()
         for d in r.json().get("data") or []:
             self.fear[time.strftime("%Y-%m-%d", time.gmtime(int(d["timestamp"])))] = int(d["value"])
         if self.fear:
             write_atomic(self.path("korku_endeksi.csv"),
                          "\ufeffgun,endeks\n" + "".join(f"{k},{self.fear[k]}\n" for k in sorted(self.fear)))
+
+    def sync_funding(self, now: float | None = None) -> int:
+        """Eksik ayların fonlama oranları (aylık küçük arşivler). Dönen: yeni gün sayısı."""
+        have = {d[:7] for d in self.funding}
+        want = [m for m in months_back(150, now) if m >= "2020-01" and m not in have]
+        if not want or time.time() - self.state.get("fon_ts", 0) < DAY / 1000:
+            return 0
+        self.state["fon_ts"] = int(time.time())
+
+        def get(mon: str) -> dict[str, float]:
+            r = self.session.get(FUNDING.format(mon), timeout=30)
+            if r.status_code == 404:  # son ay henüz yayınlanmamış
+                return {}
+            r.raise_for_status()
+            days: dict[str, list[float]] = {}
+            with zipfile.ZipFile(io.BytesIO(r.content)) as z:
+                for x in csv.DictReader(io.StringIO(z.read(z.namelist()[0]).decode())):
+                    d = time.strftime("%Y-%m-%d", time.gmtime(int(x["calc_time"]) / 1000))
+                    days.setdefault(d, []).append(float(x["last_funding_rate"]) * 100)
+            return {d: round(statistics.fmean(v), 5) for d, v in days.items()}
+        n = 0
+        with cf.ThreadPoolExecutor(8) as ex:
+            for mon, f in {m: ex.submit(get, m) for m in want}.items():
+                try:
+                    rows = f.result()
+                    self.funding.update(rows)
+                    n += len(rows)
+                except Exception as exc:  # noqa: BLE001 - eksik ay yarın yeniden denenir
+                    log.warning("Fonlama verisi alınamadı %s: %s", mon, exc)
+        if n:
+            write_atomic(self.path("fonlama.csv"),
+                         "\ufeffgun,oran\n" + "".join(f"{k},{self.funding[k]}\n" for k in sorted(self.funding)))
+        write_json(self.path("durum.json"), self.state)
+        return n
 
     def _save_history(self) -> None:
         cols = [n for n, _, _ in SERIES]
@@ -143,7 +191,8 @@ class NewsData:
 
     # --- filtreler -------------------------------------------------------------------
     def moods(self) -> dict[str, tuple[list[int], list[bool]]]:
-        """haber: ton son 60 günün belirgin altındaysa alış yok. korku: aşırı korku (<20) ya da coşkuda (>80) alış yok."""
+        """haber: ton son 60 günün belirgin altındaysa alış yok. korku: aşırı korku (<20) ya da coşkuda (>80) alış yok.
+        fonlama: üç günlük fonlama ortalaması %0,04'ü aşınca (vadelide aşırı kaldıraçlı alım) alış yok."""
         out = {}
         tone = [(d, v["genel_ton"]) for d, v in sorted(self.history.items()) if "genel_ton" in v]
         if len(tone) > 365:
@@ -156,6 +205,10 @@ class NewsData:
         if len(self.fear) > 365:
             days = sorted(self.fear)
             out["korku"] = ([_usable(d) for d in days], [20 <= self.fear[d] <= 80 for d in days])
+        if len(self.funding) > 365:
+            days = sorted(self.funding)
+            out["fonlama"] = ([_usable(d) for d in days], [
+                statistics.fmean(self.funding[x] for x in days[max(0, i - 2): i + 1]) <= 0.04 for i in range(len(days))])
         return out
 
     def study(self, btc: list) -> list[dict]:
@@ -244,7 +297,7 @@ class NewsData:
         n = sum(sum(1 for _ in _rows(p)) for p in self._archives())
         days = sorted(self.history)
         return {"gecmis_gun": len(days), "ilk": days[0] if days else "", "son": days[-1] if days else "",
-                "korku_gun": len(self.fear), "arsiv": n, "hata": self.state.get("hata", ""),
+                "korku_gun": len(self.fear), "fonlama_gun": len(self.funding), "arsiv": n, "hata": self.state.get("hata", ""),
                 "tekrar": int(self.state.get("sonraki", 0))}
 
 

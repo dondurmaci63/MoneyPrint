@@ -34,7 +34,7 @@ async function tick() {
       $("#st").textContent = d.calisiyor ? "Öğreniyor" : d.acik ? "Başlıyor" : "Kapalı";
       $("#what").textContent = (d.is && d.is.is) || "Hazırlanıyor…";
       $("#pb").style.width = `${(d.is && d.is.yuzde) || 0}%`;
-      $("#lead").textContent = d.lider ? `Önde: ${d.lider.ad} ${d.lider.getiri > 0 ? "+" : ""}${nf(d.lider.getiri, 1)}%  ·  ${nf(d.deneme, 0)} deneme` : `${nf(d.deneme, 0)} deneme`;
+      $("#lead").textContent = d.lider ? `Önde: ${d.lider.ad} (${d.lider.not}/${d.lider.test} test)  ·  ${nf(d.deneme, 0)} deneme` : `${nf(d.deneme, 0)} deneme`;
     }
   } catch (e) { /* bir sonraki turda yeniden dener */ }
   window.miniReady = true;

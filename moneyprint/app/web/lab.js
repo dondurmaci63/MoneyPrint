@@ -1,10 +1,10 @@
 "use strict";
 // 1.4 öğrenme ekranı. Yardımcılar ($, esc, nf, pct, cls, call, toast, show) app.js'te.
-const LAB_VIEWS = { league: renderLeague, compare: renderCompare, learn: renderLearn, exam: renderExam, data: renderData };
+const LAB_VIEWS = { train: renderTrain, compare: renderCompare, learn: renderLearn, exam: renderExam, data: renderData };
 const SERIES = ["#3987e5", "#d95926", "#199e70", "#c98500"];
 let lab = null, selBot = null, cmpSel = [], cmpColor = {}, cmpHover = null;
 
-const E = () => (lab && lab.ekran) || null;
+const E = () => (lab && lab.ekran && lab.ekran.surum === 2 ? lab.ekran : null);  // eski sürümün ekranı gösterilmez
 const lbl = (k) => { const e = E().etiketler; return e.ad[k] || k; };
 const val = (k, v) => {
   const m = E().etiketler.deger[k] || {};
@@ -15,12 +15,12 @@ const val = (k, v) => {
 };
 const p1 = (v) => (v == null ? "—" : `${v > 0 ? "+" : ""}${nf(v, 1)}%`);
 const signed = (v) => `<span class="${cls(v)}">${p1(v)}</span>`;
-const dayText = (d) => (d < 1 ? `${Math.max(0, Math.round(d * 24))} saat` : `${nf(d, 0)} gün`);
 const date = (ms) => new Date(ms).toLocaleDateString("tr-TR");
 const PARAM_ORDER = ["strategy_name", "interval", "coin_secim", "coin_k", "exposure", "max_pos", "cash_usdt", "market_filter", "stop_atr", "take_profit_atr", "trailing_atr", "vol_target", "max_dd_pct", "cooldown_candles"];
 const paramsOf = (p) => [...PARAM_ORDER.filter((k) => k in p), ...Object.keys(p).filter((k) => !PARAM_ORDER.includes(k) && k !== "random_seed")];
 const botTitle = (p) => `${val("strategy_name", p.strategy_name)}, ${val("interval", p.interval)}, ${val("coin_secim", p.coin_secim)}`;
-const STATUS = { "kazandı": ["win", "★ Kazandı"], "önde": ["lead", "▲ Önde"], deneniyor: ["try", "Deneniyor"], "kıyas": ["", "Kıyas"], zar: ["", "Zar atan"] };
+const nTests = () => Object.keys(E().testler).length;
+const champStatus = (r) => (r.kasa ? (r.kasa.gecti ? ["win", "★ Güvenilir"] : ["", "Son sınavda kaldı"]) : r.tam ? ["lead", "▲ Hepsini geçti"] : ["try", "Aday"]);
 
 async function labPoll() {
   try { lab = await call("lab"); renderLab(); } catch (e) { console.error(e); }
@@ -39,78 +39,72 @@ function renderLab() {
   else if (!e) $("#nowText").textContent = on ? "Öğrenme süreci başlıyor…" : "Öğrenme kapalı. Sağ üstteki anahtardan açabilirsin.";
 }
 
-// ---------- canlı lig ----------
-function renderLeague(e) {
-  const s = e.sezon, v = e.veri, t = e.lig.tablo, x = e.sinav;
-  const w = e.is.is || "";
-  const step = /Sınav/.test(w) && !/izleniyor/.test(w) ? 2 : /yarışıyor/.test(w) ? 1 : /izleniyor/.test(w) ? 3 : /eri/.test(w) ? 0 : 1;
-  const items = [["Veri", v.coin ? `${v.coin} coin hazır` : "iniyor", v.coin > 0],
-    ["Eleme", `${nf(s.sezonda, 0)} / ${nf(s.hedef, 0)} ayar`, s.sezonda >= s.hedef],
-    ["Sınav", x ? `sınav ${x.no}: ${x.gecen} geçti` : "eleme bitince", !!x],
-    ["Canlı lig", t.length ? `${t.filter((r) => r.no).length} bot yarışta` : "bekliyor", t.length > 0]];
+// ---------- eğitim ----------
+function renderTrain(e) {
+  const s = e.sezon, v = e.veri, w = e.is.is || "", ch = e.sampiyonlar, x = e.sinav;
+  const step = /^Sınav/.test(w) ? 2 : /^Tur/.test(w) ? 1 : /eri/.test(w) ? 0 : 1;
+  const items = [["Veri", v.coin ? `${nf((v.mum + v.kuresel.mum) / 1e6, 1)} milyon mum hazır` : "iniyor", v.coin > 0],
+    ["Eğitim", `tur ${s.no}: ${nf(s.sezonda, 0)} / ${nf(s.hedef, 0)}`, s.sezonda >= s.hedef],
+    ["Sınav", x ? `son sınavda ${x.gecen} ayar geçti` : "tur bitince", false],
+    ["Son sınav", e.kasa.acilis ? `${e.kasa.acilis} kez açıldı, ${e.kasa.gecen} geçti` : "kapalı, hiç açılmadı", e.kasa.gecen > 0]];
   $("#steps").innerHTML = items.map(([a, b, ok], i) => `<li class="${i === step && lab.acik ? "now-step" : ok ? "ok" : ""}"><i class="n">${ok && i !== step ? "✓" : i + 1}</i><div><b>${a}</b><span>${esc(b)}</span></div></li>`).join("");
-  $("#nowText").textContent = lab.acik ? w : "Öğrenme kapalı. Sağ üstteki anahtardan açabilirsin.";
-  $("#nowEta").textContent = lab.acik && step === 1 && s.kalan_sn ? `sınava yaklaşık ${s.kalan_sn > 5400 ? nf(s.kalan_sn / 3600, 1) + " saat" : Math.max(1, Math.round(s.kalan_sn / 60)) + " dk"}` : step === 3 && s.sinava_gun ? `yeni sınava ${nf(s.sinava_gun, 0)} gün` : "";
-  $("#nowBar").style.width = `${e.is.yuzde ?? 0}%`;
-  $("#liveErr").textContent = e.canli.hata ? "Canlı fiyat alınamıyor. İnternet bağlantını kontrol et, uygulama kendiliğinden yeniden deneyecek." : "";
+  $("#nowText").textContent = lab.acik ? w : `Öğrenme kapalı. Sağ üstteki anahtardan açınca ${nf(s.sezonda, 0)}. ayardan sürer.`;
+  $("#nowEta").textContent = lab.acik && step === 1 && s.kalan_sn ? `sınava yaklaşık ${s.kalan_sn > 5400 ? nf(s.kalan_sn / 3600, 1) + " saat" : Math.max(1, Math.round(s.kalan_sn / 60)) + " dk"}` : "";
+  $("#nowBar").style.width = `${e.is.yuzde ?? (s.sezonda / s.hedef) * 100}%`;
 
   $("#kTrials").textContent = nf(s.deneme, 0);
   $("#kTrialsSub").textContent = s.sn_deneme ? `ayar başına ${nf(s.sn_deneme, 1)} sn` : "";
-  $("#kPassed").textContent = x ? `${x.gecen} / ${x.adaylar.length}` : "—";
-  $("#kPassedSub").textContent = x ? "ayar 6 testin hepsini geçti" : "ilk sınav elemeden sonra";
-  const bots = t.filter((r) => r.no && r.kaynak !== "zar"), lead = bots[0];
+  $("#kExams").textContent = nf(e.sinanan, 0);
+  $("#kExamsSub").textContent = e.sinav_sayisi ? `${e.sinav_sayisi} sınavda, her ayar bir kez` : "ilk sınav bu turdan sonra";
+  const lead = ch[0], good = ch.filter((r) => r.kasa && r.kasa.gecti);
   $("#kLead").textContent = lead ? lead.ad : "—";
-  $("#kLeadSub").textContent = lead ? `${p1(lead.getiri)}, ${dayText(lead.gun)}` : "";
-  const win = bots.find((r) => r.durum === "kazandı");
-  $("#kWinner").textContent = win ? win.ad : "Henüz yok";
-  $("#kWinnerSub").textContent = win ? "bütün koşulları sağladı" : `en az ${e.lig.sart_gun} gün ve ${e.lig.sart_islem} işlem gerekir`;
-  $("#leagueHint").textContent = t.length ? `Her bot 10.000 sahte TL ile başladı. Ayrıntı için bota tıkla. Son fiyat: ${e.canli.son ? ts(e.canli.son) : "bekleniyor"}` : "";
-
-  $("#leagueTable tbody").innerHTML = t.map((r, i) => {
-    const [c, n] = STATUS[r.durum] || ["", r.durum];
-    return `<tr ${r.no ? `data-no="${r.no}"` : ""} class="${r.no ? "" : "ref"} ${r.no === selBot ? "sel" : ""}"><td class="muted">${r.sira}</td><td><b>${esc(r.ad)}</b></td><td><span class="st ${c}">${n}</span></td><td>${signed(r.getiri)}</td><td>${signed(r.getiri_usd)}</td><td>%${nf(r.dusus, 1)}</td><td>${r.no ? r.islem : "—"}</td><td>${dayText(r.gun)}</td><td><canvas data-i="${i}"></canvas></td></tr>`;
+  $("#kLeadSub").textContent = lead ? `${lead.not} / ${nTests()} testi geçti` : "";
+  $("#kWinner").textContent = good.length ? good[0].ad : "Henüz yok";
+  $("#kWinnerSub").textContent = good.length ? "bütün testleri ve son sınavı geçti" : `${nTests()} test ve son sınav gerekir`;
+  $("#champHint").textContent = ch.length ? "Bütün sınavların en başarılıları. Ayrıntı için tıkla." : "";
+  $("#champTable tbody").innerHTML = ch.map((r, i) => {
+    const [c, n] = champStatus(r);
+    return `<tr data-id="${esc(r.id)}" class="${r.id === selBot ? "sel" : ""}"><td class="muted">${i + 1}</td><td><b>${esc(r.ad)}</b></td><td><span class="st ${c}">${n}</span></td><td>${r.not} / ${nTests()}</td><td><span class="${cls(r.fark)}">${r.fark > 0 ? "+" : ""}${nf(r.fark, 1)} puan</span></td><td>${signed(r.zaman.getiri_usd)}</td><td>%${nf(r.zaman.dusus, 1)}</td><td>${r.zaman.islem}</td><td><canvas data-i="${i}"></canvas></td></tr>`;
   }).join("");
-  $$("#leagueTable canvas").forEach((c) => drawLine(c, t[c.dataset.i].egri, { width: 1.5 }));
-  $("#leagueTable").classList.toggle("hidden", !t.length);
-  $("#leagueEmpty").classList.toggle("hidden", !!t.length);
-  renderBot(t.find((r) => r.no === selBot), e);
-
-  const rows = e.lig.gunluk.slice(0, 40);
-  $("#journal tbody").innerHTML = rows.map(journalRow).join("");
-  $("#journal").classList.toggle("hidden", !rows.length);
-  $("#journalEmpty").classList.toggle("hidden", !!rows.length);
+  $$("#champTable canvas").forEach((c) => drawLine(c, ch[c.dataset.i].egri || [], { width: 1.5 }));
+  $("#champTable").classList.toggle("hidden", !ch.length);
+  $("#champEmpty").classList.toggle("hidden", !!ch.length);
+  renderBot(ch.find((r) => r.id === selBot), e);
+  const rounds = [...e.turlar].reverse();
+  $("#roundTable tbody").innerHTML = rounds.map((t) => `<tr><td>${t.no}</td><td>${nf(t.turda, 0)}</td><td>${nf(t.en_iyi ?? 0, 1)}</td><td><span class="${cls(t.fark)}">${t.fark > 0 ? "+" : ""}${nf(t.fark ?? 0, 1)} puan</span></td><td>${t.en_not} / ${nTests()}</td><td>${t.gecen}</td></tr>`).join("");
+  $("#roundTable").classList.toggle("hidden", !rounds.length);
+  $("#roundEmpty").classList.toggle("hidden", !!rounds.length);
 }
-
-const journalRow = (j) => `<tr><td>${ts(j.ts)}${j.gec ? ' <span class="muted small" title="Uygulama o saatte kapalıydı ya da bağlantı yoktu">sonradan</span>' : ""}</td><td>${esc(j.bot)}</td><td><span class="tag ${j.yon === "AL" ? "buy" : "sell"}">${j.yon}</span></td><td>${esc(j.coin.replace("_TRY", ""))}</td><td>${smart(j.fiyat)}</td><td>${j.kz_yuzde == null ? "" : signed(j.kz_yuzde)}</td><td class="muted">${esc(j.neden)}</td></tr>`;
 
 function renderBot(r, e) {
   const box = $("#botCard");
   box.classList.toggle("hidden", !r);
   if (!r) return;
-  const k = r.kosullar;
-  const li = (ok, t) => `<li><span class="${ok ? "yes" : "no"}">${ok ? "✓" : "○"}</span> ${t}</li>`;
-  const cond = !k ? '<p class="muted">Bu bot yalnızca kıyas için: hiçbir şey bilmeden rastgele alıp satar.</p>' : `<ul class="cond">${li(k.sinav, "6 testin hepsini geçti" + (r.sinav ? ` (şu an ${r.sinav.not}/6)` : " (sınava girmedi)"))}${li(k.gun, `${e.lig.sart_gun} gün canlı (${nf(r.gun, 0)})`)}${li(k.islem, `${e.lig.sart_islem} kapanmış işlem (${r.islem})`)}${li(k.kiyas, "Al-bekle, sepet, USDT ve zar atanın önünde")}${li(k.tutarli, "Canlı sonuç sınavla uyumlu")}</ul>`;
-  const open = r.acik.length ? `<div class="kv">${r.acik.map((a) => `<span>${esc(a.coin.split("~")[0].replace("_TRY", ""))}</span><span>${signed(a.kz)}</span>`).join("")}</div>` : `<p class="muted">Açık işlemi yok, ${r.usdt > 0 ? "parası USDT'de" : "nakitte"} bekliyor.</p>`;
-  box.innerHTML = `<div class="card-head"><h3>${esc(r.ad)} <span class="muted small">${esc(botTitle(r.p))}${r.haber ? ", olumsuz haberde almaz" : ""}</span></h3><button class="btn btn-ghost btn-sm" id="botClose">Kapat</button></div>
+  const li = (ok, t) => `<li><span class="${ok ? "yes" : "no"}">${ok ? "✓" : "✗"}</span> ${t}</li>`;
+  const k = r.kasa;
+  box.innerHTML = `<div class="card-head"><h3>${esc(r.ad)} <span class="muted small">${esc(botTitle(r.p))}</span></h3><button class="btn btn-ghost btn-sm" id="botClose">Kapat</button></div>
     <div class="bot-cols"><div><h4>Ayarları</h4><div class="kv">${paramsOf(r.p).map((q) => `<span>${esc(lbl(q))}</span><span>${esc(val(q, r.p[q]))}</span>`).join("")}</div></div>
-    <div><h4>Kazanan sayılması için</h4>${cond}</div><div><h4>Açık işlemleri</h4>${open}</div></div>`;
+    <div><h4>Testleri (tur ${r.tur})</h4><ul class="cond">${Object.entries(e.testler).map(([t, n]) => li(r.gecti[t], esc(n))).join("")}<li><span class="${k && k.gecti ? "yes" : "no"}">${k ? (k.gecti ? "✓" : "✗") : "○"}</span> Son sınav${k ? ` (puan ${nf(k.skor, 1)}, sınır ${nf(k.sinir, 1)})` : ", önce hepsini geçmeli"}</li></ul></div>
+    <div><h4>Sınav ayrıntısı</h4><div class="kv"><span>Dönem başına getiri ($)</span><span>${signed(r.zaman.getiri_usd)}</span><span>Kriz haftalarında</span><span>${signed(r.kriz.getiri_usd)}</span><span>Yeni coinlerde yıllık</span><span>${signed(r.coin.yillik_usd)}</span><span>Kârlı işlem</span><span>%${nf(r.zaman.kazanma, 0)}</span><span>Şans olma olasılığı</span><span>%${nf(r.sans_p * 100, 0)}</span><span>Dayandığı masraf</span><span>${r.basabas ? `${nf(r.basabas, 1)} kat` : "—"}</span></div></div></div>`;
   $("#botClose").addEventListener("click", () => { selBot = null; renderLab(); });
 }
 
 // ---------- karşılaştır ----------
-const idOf = (r) => (r.no ? `b${r.no}` : r.id);
+const cmpRows = (e) => [...e.sampiyonlar.filter((r) => r.egri), ...Object.entries(e.kiyaslar).map(([k, v]) => ({ id: k, ad: k, egri: v }))];
+const last = (r) => r.egri[r.egri.length - 1][1];
+function fall(r) { let peak = 0, out = 0; for (const [, v] of r.egri) { const x = 1 + v / 100; peak = Math.max(peak, x); out = Math.max(out, 1 - x / peak); } return out * 100; }
 function renderCompare(e) {
-  const t = e.lig.tablo;
-  cmpSel = cmpSel.filter((id) => t.some((r) => idOf(r) === id));
-  if (!cmpSel.length && t.length) for (const r of [t.find((q) => q.no && q.kaynak !== "zar"), t.find((q) => q.id === "BTC al-bekle"), t.find((q) => q.kaynak === "zar")]) if (r) pick(idOf(r));
-  $("#cmpChips").innerHTML = t.map((r) => `<button class="chip ${cmpSel.includes(idOf(r)) ? "on" : ""}" data-id="${esc(idOf(r))}">${esc(r.ad)}</button>`).join("");
-  const rows = cmpSel.map((id) => t.find((r) => idOf(r) === id));
-  $("#cmpLegend").innerHTML = rows.map((r) => `<span><i style="background:${cmpColor[idOf(r)]}"></i>${esc(r.ad)} <b>${p1(r.getiri)}</b></span>`).join("");
+  const t = cmpRows(e);
+  cmpSel = cmpSel.filter((id) => t.some((r) => r.id === id));
+  if (!cmpSel.length && t.length) for (const r of [t[0], ...t.filter((q) => ["BTC al-bekle", "10 coinlik sepet"].includes(q.id))]) if (!cmpSel.includes(r.id)) pick(r.id);
+  $("#cmpChips").innerHTML = t.map((r) => `<button class="chip ${cmpSel.includes(r.id) ? "on" : ""}" data-id="${esc(r.id)}">${esc(r.ad)}</button>`).join("");
+  const rows = cmpSel.map((id) => t.find((r) => r.id === id));
+  $("#cmpLegend").innerHTML = rows.map((r) => `<span><i style="background:${cmpColor[r.id]}"></i>${esc(r.ad)} <b>${p1(last(r))}</b></span>`).join("");
   const ok = drawMulti($("#cmpChart"), rows);
   $("#cmpChartEmpty").classList.toggle("hidden", ok);
   const line = (n, f) => `<tr><td>${n}</td>${rows.map((r) => `<td>${f(r)}</td>`).join("")}</tr>`;
   let html = `<thead><tr><th></th>${rows.map((r) => `<th>${esc(r.ad)}</th>`).join("")}</tr></thead><tbody>`;
-  html += line("Getiri (TL)", (r) => signed(r.getiri)) + line("Getiri ($)", (r) => signed(r.getiri_usd)) + line("Ortak dönem getirisi", (r) => signed(r.ortak)) + line("En büyük düşüş", (r) => `%${nf(r.dusus, 1)}`) + line("Kapanan işlem", (r) => (r.no ? r.islem : "—")) + line("Kârlı işlem oranı", (r) => (r.kazanma == null ? "—" : `%${nf(r.kazanma, 0)}`)) + line("Sınav", (r) => (r.sinav ? `${r.sinav.not}/6 test` : "—"));
+  html += line("Mayıs 2025'ten beri ($)", (r) => signed(last(r))) + line("Bu dönemde en büyük düşüş", (r) => `%${nf(fall(r), 1)}`) + line("Geçtiği test", (r) => (r.p ? `${r.not} / ${nTests()}` : "—")) + line("Yeni coinlerde yıllık ($)", (r) => (r.p ? signed(r.coin.yillik_usd) : "—")) + line("Kriz haftalarında ($)", (r) => (r.p ? signed(r.kriz.getiri_usd) : "—"));
   const keys = [...new Set(rows.flatMap((r) => (r.p ? paramsOf(r.p) : [])))];
   for (const k of keys) {
     const vs = rows.filter((r) => r.p).map((r) => (k in r.p ? val(k, r.p[k]) : "—"));
@@ -121,7 +115,7 @@ function renderCompare(e) {
 }
 function pick(id) {
   if (cmpSel.includes(id)) { cmpSel = cmpSel.filter((x) => x !== id); delete cmpColor[id]; return; }
-  if (cmpSel.length >= 4) { toast("En çok 4 bot seçebilirsin."); return; }
+  if (cmpSel.length >= 4) { toast("En çok 4 seçim yapabilirsin."); return; }
   cmpColor[id] = SERIES.find((c) => !cmpSel.some((x) => cmpColor[x] === c));  // renk bota bağlı kalır, sıraya değil
   cmpSel.push(id);
 }
@@ -130,7 +124,7 @@ function drawMulti(cv, rows) {
   if (!w) return true;
   cv.width = w * dpr; cv.height = h * dpr;
   const g = cv.getContext("2d"); g.scale(dpr, dpr); g.clearRect(0, 0, w, h);
-  const ser = rows.map((r) => ({ c: cmpColor[idOf(r)], n: r.ad, d: r.egri.map(([t, v]) => [t, (v / 10000 - 1) * 100]) })).filter((s) => s.d.length > 1);
+  const ser = rows.map((r) => ({ c: cmpColor[r.id], n: r.ad, d: r.egri })).filter((s) => s.d.length > 1);
   if (!ser.length) return false;
   const all = ser.flatMap((s) => s.d);
   const t0 = Math.min(...all.map((d) => d[0])), t1 = Math.max(...all.map((d) => d[0]), t0 + 1);
@@ -188,16 +182,16 @@ function renderLearn(e) {
 }
 
 // ---------- sınav ----------
-const TEST_INFO = { zaman: "Elemede hiç görmediği son dönemde BTC'yi, sepeti ve doları geçmeli.", coin: "Hiç görmediği coinlerde de sepetten iyi olmalı.", masraf: "Komisyon ve fiyat kayması iki katına çıksa da ayakta kalmalı.", zar: "Zar atan 30 botun %95'inden iyi olmalı.", komsu: "Ayarı biraz değişince bozulmamalı.", sans: "Çok deneme yapıldığı için şansla öne çıkmış olmamalı." };
+const TEST_INFO = { zaman: "Yeri ve uzunluğu her sınavda kurayla değişen dört dönemde BTC'yi ve sepeti geçmeli, yükselişten de en az çeyrek pay almalı.", coin: "Hiç görmediği coinlerde de sepetten iyi olmalı.", masraf: "Komisyon ve fiyat kayması iki katına çıksa da kârda kalmalı.", kriz: "Mart 2020 gibi çöküşlerde sepetin yarısından az kaybetmeli.", zar: "Zar atan 30 botun %95'inden iyi olmalı.", komsu: "Ayarı biraz değişince bozulmamalı.", sans: "Bugüne kadarki bütün denemeler hesaba katılınca şansla açıklanamamalı." };
 function renderExam(e) {
-  $("#testList").innerHTML = Object.entries(e.testler).map(([k, n]) => `<div><b>${esc(n)}</b>${TEST_INFO[k] || ""}</div>`).join("");
+  $("#testList").innerHTML = Object.entries(e.testler).map(([k, n]) => `<div><b>${esc(n)}</b>${TEST_INFO[k] || ""}</div>`).join("") + `<div class="vault"><b>🔒 Son sınav</b>2018-2019 dönemi hiç kullanılmadı. Yalnızca hepsini geçen ayar, bir kez girer; her açılışta sınır yükselir.</div>`;
   const x = e.sinav;
   $("#examTitle").textContent = x ? `Sınav ${x.no} sonuçları` : "Sınav sonuçları";
-  $("#examHint").textContent = x ? `${date(x.bas)} - ${date(x.bit)}, ${nf(x.deneme, 0)} ayar arasından` : "";
-  $("#examNote").innerHTML = !x ? "İlk sınav eleme bitince kendiliğinden yapılır." : (x.gecen ? `<b>${x.gecen} ayar bütün testleri geçti.</b> Canlı ligde de kendilerini göstermeleri gerekiyor.` : "<b>Hiçbir ayar bütün testleri geçemedi.</b> En yakınları canlı ligde denenmeye devam ediyor.") + (x.pbo != null ? ` Elemede en iyi görünenin aslında ortalamanın altında kalma olasılığı %${nf(x.pbo * 100, 0)}.` : "") + (x.tekrar ? " Sınav dönemi önceki sınavla kısmen aynı, bu yüzden asıl kanıt canlı lig." : "");
+  $("#examHint").textContent = x ? `${x.adaylar.length} aday, toplam ${nf(x.deneme, 0)} deneme arasından` : "";
+  $("#examNote").innerHTML = !x ? "İlk sınav bu tur bitince kendiliğinden yapılır." : `Kurayla çıkan dönemler: ${x.pencereler.map(([m, a, b]) => `${date(a)} - ${date(b)}${m === "kuresel" ? " (küresel)" : ""}`).join(", ")}. ` + (x.gecen ? `<b>${x.gecen} ayar bütün testleri geçti, son sınavı geçen ${x.kasadan}.</b>` : "<b>Hiçbir ayar bütün testleri geçemedi.</b> Eğitim yeni turla sürüyor.") + (x.pbo != null ? ` Eğitimde en iyi görünenin aslında ortalamanın altında kalma olasılığı %${nf(x.pbo * 100, 0)}.` : "");
   const tests = Object.keys(e.testler);
-  $("#examTable thead").innerHTML = x ? `<tr><th>Ayar</th>${tests.map((k) => `<th>${esc(e.testler[k])}</th>`).join("")}<th>Yıllık ($)</th><th>Düşüş</th><th>İşlem</th></tr>` : "";
-  $("#examTable tbody").innerHTML = x ? x.adaylar.slice(0, 20).map((r) => `<tr><td><b>${esc(botTitle(r.p))}</b></td>${tests.map((k) => `<td><span class="${r.gecti[k] ? "yes" : "no"}">${r.gecti[k] ? "✓" : "✗"}</span></td>`).join("")}<td>${signed(r.zaman.yillik_usd)}</td><td>%${nf(r.zaman.dusus, 1)}</td><td>${r.zaman.islem}</td></tr>`).join("") + Object.entries(x.kiyas).map(([k, v]) => `<tr class="muted"><td>${esc(k)}</td><td colspan="${tests.length}">kıyas</td><td>${signed(v.yillik_usd)}</td><td>%${nf(v.dusus, 1)}</td><td>—</td></tr>`).join("") : "";
+  $("#examTable thead").innerHTML = x ? `<tr><th>Ayar</th>${tests.map((k) => `<th>${esc(e.testler[k])}</th>`).join("")}<th title="Dört dönemin ortalaması">Dönem getirisi ($)</th><th>Düşüş</th><th>İşlem</th></tr>` : "";
+  $("#examTable tbody").innerHTML = x ? x.adaylar.slice(0, 20).map((r) => `<tr><td title="${esc(botTitle(r.p))}"><b>${esc(r.ad)}</b></td>${tests.map((k) => `<td><span class="${r.gecti[k] ? "yes" : "no"}">${r.gecti[k] ? "✓" : "✗"}</span></td>`).join("")}<td>${signed(r.zaman.getiri_usd)}</td><td>%${nf(r.zaman.dusus, 1)}</td><td>${r.zaman.islem}</td></tr>`).join("") + Object.entries(x.kiyas).map(([k, v]) => `<tr class="muted"><td>${esc(k)}</td><td colspan="${tests.length}">kıyas</td><td>${signed(v.getiri_usd)}</td><td>%${nf(v.dusus, 1)}</td><td>—</td></tr>`).join("") : "";
   $("#topTable tbody").innerHTML = e.sezon.en_iyi.map((r) => `<tr><td><b>${esc(botTitle(r.p))}</b></td><td>${nf(r.skor, 1)}</td><td>${signed(r.yillik_usd)}</td><td>%${nf(r.dusus, 1)}</td><td>${signed(r.dusen_piyasa)}</td><td>${r.islem}</td></tr>`).join("");
 }
 
@@ -224,15 +218,14 @@ function md(text) {
 const box = (n, v) => `<div class="param"><b>${v}</b><span>${n}</span></div>`;
 function renderData(e) {
   const v = e.veri, h = e.haber;
-  $("#dataBox").innerHTML = box("coin", nf(v.coin, 0)) + box("saatlik mum", nf(v.mum, 0)) + box("tamlık", `%${nf(v.tamlik, 2)}`) + box("listeden kalkan coin", nf(v.listeden_kalkan, 0)) + box("eksik saat", nf(v.eksik_saat, 0)) + box("ani sıçrama", nf(v.ani_sicrama, 0)) + box("başlangıç", v.ilk ? date(Date.parse(v.ilk)) : "—") + box("son gün", v.son ? date(Date.parse(v.son)) : "—") + box("bozuk mum", nf(v.bozuk, 0));
-  $("#newsBox").innerHTML = box("gün haber tonu", nf(h.gecmis_gun, 0)) + box("gün korku endeksi", nf(h.korku_gun, 0)) + box("arşivlenen haber", nf(h.arsiv, 0)) + (h.ilk ? box("haber başlangıcı", date(Date.parse(h.ilk))) + box("haber son gün", date(Date.parse(h.son))) : "");
+  $("#dataBox").innerHTML = box("TRY coini", nf(v.coin, 0)) + box("küresel coin", nf(v.kuresel.coin, 0)) + box("saatlik mum", nf(v.mum + v.kuresel.mum, 0)) + box("tamlık", `%${nf(v.tamlik, 2)}`) + box("listeden kalkan coin", nf(v.listeden_kalkan, 0)) + box("eksik saat", nf(v.eksik_saat, 0)) + box("ani sıçrama", nf(v.ani_sicrama, 0)) + box("başlangıç", v.kuresel.ilk || v.ilk ? date(Date.parse(v.kuresel.ilk || v.ilk)) : "—") + box("son gün", v.son ? date(Date.parse(v.son)) : "—") + box("diskteki yer", `${nf(v.boyut / 1048576, 0)} MB`);
+  $("#newsBox").innerHTML = box("gün haber tonu", nf(h.gecmis_gun, 0)) + box("gün korku endeksi", nf(h.korku_gun, 0)) + box("gün fonlama oranı", nf(h.fonlama_gun, 0)) + box("arşivlenen haber", nf(h.arsiv, 0)) + (h.ilk ? box("haber başlangıcı", date(Date.parse(h.ilk))) + box("haber son gün", date(Date.parse(h.son))) : "");
   const wait = Math.max(1, Math.ceil(((h.tekrar || 0) - Date.now() / 1000) / 60));
   $("#newsErr").textContent = h.hata ? `Haber tonu kaynağı (GDELT) şu an ${h.hata === "yoğun" ? "yoğun" : "yanıt vermiyor"}. Yaklaşık ${wait} dakika sonra kendiliğinden yeniden denenecek, öğrenme bu sırada sürüyor.` : h.gecmis_gun ? "" : "Haber tonu geçmişi birazdan inecek.";
-  $("#reportList").innerHTML = e.raporlar.map((r) => `<button class="chip ${r === openReport ? "on" : ""}" data-r="${esc(r)}">${esc(r.replace("haftalik/", "Haftalık ").replace("gunluk/", "Günlük ").replace(".md", ""))}</button>`).join("") || `<span class="muted">İlk rapor lig başlayınca yazılır.</span>`;
+  $("#reportList").innerHTML = e.raporlar.map((r) => `<button class="chip ${r === openReport ? "on" : ""}" data-r="${esc(r)}">${esc(r.replace("haftalik/", "Haftalık ").replace("gunluk/", "Günlük ").replace(".md", ""))}</button>`).join("") || `<span class="muted">İlk rapor 200 denemeden sonra yazılır.</span>`;
   const ns = h.liste || [], up = ns.filter((n) => n.score > 0.1).length, down = ns.filter((n) => n.score < -0.1).length;
   $("#newsMood").textContent = ns.length ? `Son ${ns.length} haber: ${up} olumlu, ${down} olumsuz, ${ns.length - up - down} nötr` : "";
   $("#labNews").innerHTML = (h.liste || []).slice(0, 15).map((n) => `<div class="li"><div class="li-main"><div class="li-title">${safeUrl(n.url) ? `<a href="${esc(safeUrl(n.url))}" target="_blank" rel="noopener">${esc(n.title)}</a>` : esc(n.title)}</div><div class="li-sub">${esc(n.source)}, ${ago(n.published)}</div></div><span class="senti ${n.score > 0.1 ? "p" : n.score < -0.1 ? "n" : "z"}">${n.score > 0.1 ? "olumlu" : n.score < -0.1 ? "olumsuz" : "nötr"}</span></div>`).join("") || `<div class="empty">Haberler toplanıyor.</div>`;
-  $("#retired").innerHTML = e.lig.dusenler.length ? `<table class="table"><thead><tr><th>Bot</th><th>Neden</th><th>Son getiri</th><th>Süre</th></tr></thead><tbody>${e.lig.dusenler.map((b) => `<tr><td><b>${esc(b.ad)}</b></td><td class="muted">${esc(b.neden)}</td><td>${b.son ? signed(b.son.getiri) : "—"}</td><td>${b.son ? dayText(b.son.gun) : "—"}</td></tr>`).join("")}</tbody></table>` : `<div class="empty">Henüz ayrılan yok.</div>`;
   if (settings) { $("#labFolder").textContent = settings.folder; $("#labAuto").checked = !!settings.settings.autostart; }
 }
 
@@ -244,9 +237,9 @@ function initLab() {
     try { await call("lab_on", on); toast(on ? "Öğrenme açıldı." : "Öğrenme durdu, kaldığı yerden devam eder."); await labPoll(); } finally { b.disabled = false; }
   }));
   $("#power").addEventListener("click", act(async (e) => { const v = e.target.dataset.v; if (v) { await call("lab_power", v); await labPoll(); } }));
-  $("#leagueTable").addEventListener("click", (e) => { const r = e.target.closest("tr[data-no]"); if (r) { selBot = selBot === +r.dataset.no ? null : +r.dataset.no; renderLab(); if (selBot) $("#botCard").scrollIntoView({ block: "nearest" }); } });
+  $("#champTable").addEventListener("click", (e) => { const r = e.target.closest("tr[data-id]"); if (r) { selBot = selBot === r.dataset.id ? null : r.dataset.id; renderLab(); if (selBot) $("#botCard").scrollIntoView({ block: "nearest" }); } });
   $("#cmpChips").addEventListener("click", (e) => { if (e.target.dataset.id) { pick(e.target.dataset.id); renderLab(); } });
-  $("#cmpChart").addEventListener("mousemove", (e) => { cmpHover = e.offsetX; if (E()) drawMulti($("#cmpChart"), cmpSel.map((id) => E().lig.tablo.find((r) => idOf(r) === id)).filter(Boolean)); });
+  $("#cmpChart").addEventListener("mousemove", (e) => { cmpHover = e.offsetX; if (E()) drawMulti($("#cmpChart"), cmpSel.map((id) => cmpRows(E()).find((r) => r.id === id)).filter(Boolean)); });
   $("#cmpChart").addEventListener("mouseleave", () => { cmpHover = null; $("#cmpTip").classList.add("hidden"); renderLab(); });
   $("#openLab").addEventListener("click", act(() => call("open_folder", "reports")));
   $("#reportList").addEventListener("click", act(async (e) => {

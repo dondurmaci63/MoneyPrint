@@ -29,7 +29,7 @@ VALUES = {
     "coin_secim": {"hacim": "en hacimliler", "koklu": "en az 1 yıllık coinler", "btc_eth": "sadece BTC ve ETH"},
     "market_filter": {"yok": "filtre yok", "btc50": "BTC 50 gün üstünde", "btc200": "BTC 200 gün üstünde",
                       "genislik": "coinlerin çoğu yükselişte", "haber": "haber tonu kötü değilken",
-                      "korku": "aşırı korku/coşku yokken"},
+                      "korku": "aşırı korku/coşku yokken", "fonlama": "vadelide aşırı alım yokken"},
     "cash_usdt": {"True": "evet", "False": "hayır"}, "trailing_atr": {"0.0": "kapalı"},
     "vol_target": {"0.0": "kapalı"}, "max_dd_pct": {"0.0": "kapalı", "0.1": "%10", "0.2": "%20"},
     "take_profit_atr": {"1000.0": "hedef yok"}, "exposure": {"0.5": "%50", "0.75": "%75", "1.0": "%100"},
@@ -73,7 +73,7 @@ def notes(lessons: list[dict], groups: dict, exam: dict | None, news: list[dict]
                    f"normal günlerden sonra %{_n(normal['ort_7gun'])} değişti ({bad['gun']} gün incelendi).")
     if exam:
         k = exam["gecen"]
-        out.append(f"Sınava giren {len(exam['adaylar'])} ayardan {k} tanesi bütün testleri geçti."
+        out.append(f"Son sınava giren {len(exam['adaylar'])} ayardan {k} tanesi {len(TESTS)} testin hepsini geçti."
                    + ("" if k else " Yani henüz güvenilecek bir ayar yok."))
         if exam.get("pbo") is not None:
             p = exam["pbo"] * 100
@@ -87,26 +87,35 @@ def _n(v: float, d: int = 1) -> str:
     return f"{v:.{d}f}".replace(".", ",")
 
 
+def _d(ms: int) -> str:
+    return time.strftime("%d.%m.%Y", time.gmtime(ms / 1000))
+
+
 def _table(head: list[str], rows: list[list]) -> list[str]:
     return ["| " + " | ".join(head) + " |", "|" + "---|" * len(head)] + [
         "| " + " | ".join(str(c) for c in r) + " |" for r in rows] + [""]
 
 
-def league_table(rows: list[dict]) -> list[str]:
-    return _table(["Sıra", "Bot", "Durum", "Gün", "Getiri TL %", "Getiri $ %", "Ortak dönem %", "Düşüş %", "İşlem"], [
-        [r["sira"], r["ad"], r["durum"], _n(r["gun"]), _n(r["getiri"]), _n(r["getiri_usd"]), _n(r["ortak"]),
-         _n(r["dusus"]), r["islem"]] for r in rows])
+def champion_table(rows: list[dict]) -> list[str]:
+    return _table(["Ayar", "Geçtiği test", "Son sınav (kasa)", "Kıyasa fark (puan)", "Dönem başına $ %", "Düşüş %", "Tur"], [
+        [r["ad"], f"{r['not']}/{len(TESTS)}", "geçti" if r["kasa"] and r["kasa"]["gecti"] else "kaldı" if r["kasa"] else "girmedi",
+         _n(r["fark"]), _n(r["zaman"]["getiri_usd"]), _n(r["zaman"]["dusus"]), r["tur"]] for r in rows])
+
+
+def progress_table(rows: list[dict]) -> list[str]:
+    return _table(["Tur", "Denenen", "Eğitimde en iyi puan", "Sınavda kıyasa fark", "En çok geçilen test", "Hepsini geçen"], [
+        [x["no"], x["turda"], _n(x["en_iyi"] or 0), _n(x["fark"] or 0), f"{x['en_not']}/{len(TESTS)}", x["gecen"]] for x in rows])
 
 
 def daily(folder: str, screen: dict) -> str:
     """Kısa günlük özet."""
     day = time.strftime("%Y-%m-%d")
-    lines = [f"# Öğrenme günlüğü {day}", "", "## Canlı lig", *league_table(screen["lig"]["tablo"]),
+    s = screen["sezon"]
+    lines = [f"# Öğrenme günlüğü {day}", "", f"Toplam {s['deneme']} ayar denendi, {screen['sinav_sayisi']} sınav yapıldı.", "",
+             "## Şampiyonlar", *champion_table(screen["sampiyonlar"]),
              "## Bugün ne öğrendik", *[f"- {n}" for n in screen["dersler"]["notlar"]], "",
-             "## Son işlemler", *_table(["Zaman", "Bot", "Yön", "Coin", "K/Z %", "Neden"], [
-                 [time.strftime("%d.%m %H:%M", time.localtime(x["ts"] / 1000)), x["bot"], x["yon"], x["coin"],
-                  "" if x["kz_yuzde"] is None else _n(x["kz_yuzde"]), x["neden"]] for x in screen["lig"]["gunluk"][:15]]),
-             "Sahte para ile yapılan denemelerdir, gelecekteki kazancı garanti etmez."]
+             "## Turdan tura", *progress_table(screen["turlar"]),
+             "Geçmiş veride sahte para ile yapılan denemelerdir, gelecekteki kazancı garanti etmez."]
     path = os.path.join(folder, "gunluk", f"{day}.md")
     write_atomic(path, "\n".join(lines) + "\n")
     return path
@@ -116,18 +125,18 @@ def weekly(folder: str, screen: dict, exam: dict | None) -> str:
     """Ayrıntılı haftalık rapor."""
     d, les, s = screen["veri"], screen["dersler"], screen["sezon"]
     lines = [f"# Haftalık öğrenme raporu {time.strftime('%Y-%m-%d')}", "", "## Özet",
-             *[f"- {n}" for n in les["notlar"]], "", "## Canlı lig", *league_table(screen["lig"]["tablo"])]
-    if screen["lig"]["dusenler"]:
-        lines += ["## Ligden ayrılanlar", *_table(["Bot", "Neden", "Son getiri %", "Gün"], [
-            [b["ad"], b["neden"], _n(b["son"]["getiri"]) if b.get("son") else "", _n(b["son"]["gun"]) if b.get("son") else ""]
-            for b in screen["lig"]["dusenler"]])]
+             *[f"- {n}" for n in les["notlar"]], "", "## Şampiyonlar", *champion_table(screen["sampiyonlar"]),
+             "## Turdan tura", *progress_table(screen["turlar"]),
+             f"Kasa (hiç dokunulmayan son sınav) {screen['kasa']['acilis']} kez açıldı, {screen['kasa']['gecen']} ayar geçti.", ""]
     if exam:
         lines += [f"## Sınav {exam['no']}", f"{exam['deneme']} ayar arasından seçildi. Geçen: {exam['gecen']}.", "",
-                  *_table(["Ayar", *TESTS.values(), "Yıllık $ %", "Düşüş %"], [
-                      [r["id"], *("✓" if r["gecti"][t] else "✗" for t in TESTS), _n(r["zaman"]["yillik_usd"]),
+                  "Sınav dönemleri kurayla seçildi: " + ", ".join(
+                      f"{_d(a)} - {_d(b)} ({'küresel' if m == 'kuresel' else 'TRY'})" for m, a, b in exam["pencereler"]) + ".", "",
+                  *_table(["Ayar", *TESTS.values(), "Dönem başına $ %", "Düşüş %"], [
+                      [r["ad"], *("✓" if r["gecti"][t] else "✗" for t in TESTS), _n(r["zaman"]["getiri_usd"]),
                        _n(r["zaman"]["dusus"])] for r in exam["adaylar"][:20]]),
-                  "Kıyas:", "", *_table(["Kıyas", "Puan", "Yıllık $ %", "Düşüş %"], [
-                      [k, _n(v["skor"]), _n(v["yillik_usd"]), _n(v["dusus"])] for k, v in exam["kiyas"].items()])]
+                  "Kıyas:", "", *_table(["Kıyas", "Puan", "Dönem başına $ %", "Düşüş %"], [
+                      [k, _n(v["skor"]), _n(v["getiri_usd"]), _n(v["dusus"])] for k, v in exam["kiyas"].items()])]
     lines += ["## Ayarların etkisi", *_table(["Ayar", "Değer", "Deneme", "Ortanca puan"], [
         [label(x["ayar"]), value(x["ayar"], r["deger"]), r["n"], _n(r["ortanca"])]
         for x in les["ayarlar"] for r in x["degerler"]])]
@@ -141,8 +150,9 @@ def weekly(folder: str, screen: dict, exam: dict | None) -> str:
             [r["durum"], r["gun"], _n(r["ort_7gun"]), _n(r["artan"])] for r in les["haber"]])]
     lines += ["## Veri", f"{d['coin']} coin, {d['mum']} saatlik mum, {d['ilk']} - {d['son']}, tamlık %{_n(d['tamlik'], 2)}.",
               f"Eksik saat {d['eksik_saat']}, ani sıçrama {d['ani_sicrama']}, bozuk mum {d['bozuk']}.", "",
-              f"Sezon {s['no']}, toplam {s['deneme']} deneme.", "",
-              "Sahte para ile yapılan denemelerdir, gelecekteki kazancı garanti etmez."]
+              f"Küresel bölüm: {d['kuresel']['coin']} coin, {d['kuresel']['mum']} saatlik mum, {d['kuresel']['ilk']} - {d['kuresel']['son']}.", "",
+              f"Tur {s['no']}, toplam {s['deneme']} deneme.", "",
+              "Geçmiş veride sahte para ile yapılan denemelerdir, gelecekteki kazancı garanti etmez."]
     path = os.path.join(folder, "haftalik", f"{time.strftime('%G-H%V')}.md")
     write_atomic(path, "\n".join(lines) + "\n")
     return path
@@ -151,21 +161,22 @@ def weekly(folder: str, screen: dict, exam: dict | None) -> str:
 def export_exam(folder: str, exam: dict) -> None:
     buf = io.StringIO()
     w = csv.writer(buf)
-    kinds = ("eleme", "zaman", "coin", "masraf")
+    kinds = ("eleme", "zaman", "coin", "masraf", "kriz")
     keys = sorted({k for r in exam["adaylar"] for k in r["p"]})
-    w.writerow(["sinav", "id", "gecilen_test", "dsr", "komsu_ortanca", *(f"gecti_{t}" for t in TESTS),
+    w.writerow(["sinav", "id", "gecilen_test", "sans_olasiligi", "komsu_ortanca", "kiyasa_fark", "basabas_masraf", "kasa", *(f"gecti_{t}" for t in TESTS),
                 *(f"{k}_{c}" for k in kinds for c in RESULT_COLS), *keys])
     for r in exam["adaylar"]:
-        w.writerow([exam["no"], r["id"], r["not"], r["dsr"], r["komsu"], *(int(r["gecti"][t]) for t in TESTS),
+        w.writerow([exam["no"], r["id"], r["not"], r["sans_p"], r["komsu"], r["fark"], r["basabas"],
+                    "" if not r["kasa"] else int(r["kasa"]["gecti"]), *(int(r["gecti"][t]) for t in TESTS),
                     *(r[k][c] for k in kinds for c in RESULT_COLS), *(r["p"].get(k, "") for k in keys)])
-    write_atomic(os.path.join(folder, f"sinav-{exam['no']:02d}.csv"), "\ufeff" + buf.getvalue())
+    write_atomic(os.path.join(folder, "sinavlar", f"sinav-{exam['no']:04d}.csv"), "\ufeff" + buf.getvalue())
     buf = io.StringIO()
     w = csv.writer(buf)
     w.writerow(["coin", "acilis", "kapanis", "kz_yuzde", "cikis"])
     f = "%Y-%m-%d %H:%M"
     for x in sorted(exam["islemler"], key=lambda x: x[1]):
         w.writerow([x[0], time.strftime(f, time.gmtime(x[1] / 1000)), time.strftime(f, time.gmtime(x[2] / 1000)), x[3], x[4]])
-    write_atomic(os.path.join(folder, f"sinav-{exam['no']:02d}-islemler.csv"), "\ufeff" + buf.getvalue())
+    write_atomic(os.path.join(folder, "son-sinav-islemler.csv"), "\ufeff" + buf.getvalue())
 
 
 GUIDE = """# Bu klasörde ne var?
@@ -176,20 +187,27 @@ Raporlar yalnızca bu bilgisayarda durur. Claude'a "raporları incele" dediğind
 |---|---|
 | gunluk/ | Her günün kısa özeti |
 | haftalik/ | Ayrıntılı haftalık rapor |
-| denemeler.csv | Elenenler dahil bütün denenen ayarlar ve sonuçları |
-| sinav-NN.csv | Sınava giren ayarların bütün testleri |
-| sinav-NN-islemler.csv | Sınava giren ayarların tekrarsız işlemleri (UTC) |
-| lig_islemler.csv | Canlı ligdeki her alış ve satış, nedeni ve uygulamanın gördüğü saat |
-| lig_deger.csv | Canlı ligdeki botların değer eğrisi |
+| denemeler.csv | Önceki ve bu turda, elenenler dahil bütün denenen ayarlar ve sonuçları |
+| arsiv/tur-NNNN.jsonl.gz | Önceki turların bütün denemeleri |
+| sinavlar/sinav-NNNN.csv, .json | O turun sınavına giren ayarların bütün testleri |
+| son-sinav-islemler.csv | Son sınava giren ayarların tekrarsız işlemleri (UTC) |
+| sampiyonlar.json | Bütün turların sınavda en başarılı ayarları ve değer eğrileri |
+| kasa.json | Hiç dokunulmayan son sınavın her açılışı |
+| lig_*.csv | 1.4.0'daki canlı ligin kayıtları (canlı deneme 1.7'de sürecek) |
+| ../../veri_seti_1.4/kuresel/ | 2017-2021 küresel piyasa (dolar fiyatlı, yalnızca sınavlarda kullanılır) |
 | ../../veri_seti_1.4/kalite.csv | Coin bazında veri kalitesi |
-| ../../veri_seti_1.4/haber/ | Geçmiş haber tonu, korku endeksi ve haber arşivi |
+| ../../veri_seti_1.4/haber/ | Geçmiş haber tonu, korku endeksi, fonlama oranı ve haber arşivi |
 
 ## Sütunlar
 - **skor**: altı aylık dönemlerin (dolar getirisi - düşüşün dörtte biri) ortalaması, eksi dalgalanmanın dörtte biri, eksi düşen
   piyasadaki yıllık zararın dörtte biri. İşlemi çok az olan bottan 20 puan düşülür. USDT'de beklemek yaklaşık 0 puandır.
 - **getiri_usd / yillik_usd**: dolar bazında toplam ve yıllık getiri (%). **getiri_tl**: TL bazında (%).
 - **dusus**: en büyük tepe-dip kaybı (%). **dusen_piyasa**: BTC 200 günlük ortalamasının altındayken yıllık getiri (%).
-- **dsr**: çok deneme arasından seçilmenin payı düşüldükten sonra başarının şans olmama olasılığı (0-1, sınır 0,95).
+- **sans_olasiligi**: hiçbir ayar gerçekten iyi olmasa bile, bunca denemenin en iyisinin bu kadar parlama olasılığı
+  (White Reality Check, sınır 0,05'in altı).
+- **kiyasa_fark**: her sınav döneminde BTC al-bekle ile 10 coinlik sepetin iyisine göre puan farkı, dönemlerin ortancası.
+- **basabas_masraf**: kârın sıfırlanması için komisyon ve kaymanın kaç katına çıkması gerektiği (yaklaşık).
+- **kasa**: Mayıs 2018 - Haziran 2019 küresel piyasadaki son sınav; yalnızca bütün testleri geçen ayar bir kez girer.
 - Komisyon %0,1, fiyat kayması %0,15 her alış ve satışta düşülür.
 """
 

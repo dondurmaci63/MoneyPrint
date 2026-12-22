@@ -48,6 +48,11 @@ def make_package(folder: str, reports: str) -> str:
     """Raporlar, veri kalitesi, haber geçmişi ve öğrenme günlüğü. Ayarlar ve anahtarlar pakete girmez."""
     files = [(os.path.join(d, n), os.path.relpath(os.path.join(d, n), reports)) for d, _, ns in os.walk(reports)
              for n in ns if n.endswith((".md", ".csv", ".json")) and n != "kontrol.json"]
+    old = sorted(n for _, n in files if n.startswith("sinavlar"))[:-20]  # iki dosya bir sınav: son 10 sınav yeter
+    files = [x for x in files if x[1] not in old]
+    archive = os.path.join(reports, "arsiv")
+    if os.path.isdir(archive):
+        files += [(os.path.join(archive, n), f"arsiv/{n}") for n in sorted(os.listdir(archive))[-3:]]
     data = os.path.join(folder, "veri_seti_1.4")
     files += [(os.path.join(data, "kalite.csv"), "veri/kalite.csv"),
               (os.path.join(folder, "logs", "ogrenme.log"), "ogrenme.log")]

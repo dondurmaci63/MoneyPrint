@@ -25,6 +25,7 @@ class Engine:
         self.broker = broker
         self.strategy = make_strategy(settings)
         self.risk = RiskManager(settings)
+        self.atr_cache: dict | None = None  # geçmiş denemeler aynı mumların ATR'sini paylaşır
         self.positions: dict[str, Position] = {}
         self.trades: list[Trade] = []
         self.last_prices: dict[str, float] = {}
@@ -121,7 +122,12 @@ class Engine:
         if pos:
             # İz süren stop: önceki mumların zirvesine göre stop yukarı çekilir (asla aşağı inmez)
             if self.s.trailing_atr > 0 and len(candles) > self.s.atr_period + 1:
-                a = atr(candles[-(self.s.atr_period * 3 + 2):-1], self.s.atr_period)[-1]
+                k = (symbol, candles[-2].close_time, len(candles) > self.s.atr_period * 3 + 1)
+                a = self.atr_cache.get(k) if self.atr_cache is not None else None
+                if a is None:
+                    a = atr(candles[-(self.s.atr_period * 3 + 2):-1], self.s.atr_period)[-1]
+                    if self.atr_cache is not None:
+                        self.atr_cache[k] = a
                 if a:
                     trail = candles[-2].high - self.s.trailing_atr * a
                     if trail > pos.stop_price and trail > pos.entry_price:

@@ -13,9 +13,8 @@
 .steps li.now-step .n { background: var(--gold); color: #2a1a00; }
 .steps li.ok .n { background: rgba(34,197,94,.2); color: var(--green); }
 .now-line { display: flex; justify-content: space-between; gap: 12px; margin-bottom: 8px; }
-.league tbody tr[data-no] { cursor: pointer; }
-.league tbody tr[data-no]:hover td, .league tr.sel td { background: var(--panel-2); }
-.league tr.ref td { color: var(--muted); }
+.league tbody tr[data-id] { cursor: pointer; }
+.league tbody tr[data-id]:hover td, .league tr.sel td { background: var(--panel-2); }
 .league canvas { width: 110px; height: 26px; }
 .league td { white-space: nowrap; }
 .st { font-size: 11px; font-weight: 700; padding: 3px 9px; border-radius: 999px; background: var(--panel-2); color: var(--muted); white-space: nowrap; }
@@ -59,3 +58,6 @@ span.chip { cursor: default; }
 #toggleBtn, #statusDot, #modeBadge, #marketBadge, #warnBox, #botNav { display: none !important; }
 #newsErr:not(:empty) { margin-top: 12px; }
 .report { margin-top: 16px; padding-top: 6px; border-top: 1px solid var(--line); max-height: 520px; overflow: auto; }
+.saved { margin: 10px 0 0; }
+.tests .vault { box-shadow: inset 0 0 0 1px var(--gold); }
+.table td a, .card p a { color: var(--blue); }
