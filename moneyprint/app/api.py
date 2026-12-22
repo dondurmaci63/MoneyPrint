@@ -5,6 +5,8 @@ from __future__ import annotations
 import json
 import logging
 import os
+import re
+import zipfile
 import threading
 import time
 
@@ -40,6 +42,25 @@ def default_data_folder() -> str:
 def remember_data_folder(folder: str) -> None:
     with open(_config_path(), "w", encoding="utf-8") as f:
         json.dump({"data_folder": folder}, f)
+
+
+def make_package(folder: str, reports: str) -> str:
+    """Raporlar, veri kalitesi, haber geçmişi ve öğrenme günlüğü. Ayarlar ve anahtarlar pakete girmez."""
+    files = [(os.path.join(d, n), os.path.relpath(os.path.join(d, n), reports)) for d, _, ns in os.walk(reports)
+             for n in ns if n.endswith((".md", ".csv", ".json")) and n != "kontrol.json"]
+    data = os.path.join(folder, "veri_seti_1.4")
+    files += [(os.path.join(data, "kalite.csv"), "veri/kalite.csv"),
+              (os.path.join(folder, "logs", "ogrenme.log"), "ogrenme.log")]
+    news = os.path.join(data, "haber")
+    files += [(os.path.join(news, n), f"haber/{n}") for n in (os.listdir(news) if os.path.isdir(news) else [])
+              if n.endswith(".csv")]
+    out = os.path.join(folder, "reports", "claude_paketi", f"moneyprint-analiz-{time.strftime('%Y-%m-%d-%H%M')}.zip")
+    os.makedirs(os.path.dirname(out), exist_ok=True)
+    with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:
+        for src, name in files:
+            if os.path.exists(src):
+                z.write(src, name)
+    return out
 
 
 def _safe(fn):
@@ -136,6 +157,23 @@ class Api:
         if hasattr(os, "startfile"):
             os.startfile(path)  # noqa: S606 - Windows gezgini
         return self._folder
+
+    @_safe
+    def lab_report(self, name):
+        """Rapor metni. Yalnızca gunluk/ ve haftalik/ içindeki .md dosyaları okunur."""
+        m = re.fullmatch(r"(gunluk|haftalik)/([\w-]+\.md)", str(name))
+        if not m:
+            raise ValueError("Rapor bulunamadı")
+        with open(os.path.join(self._service.lab.dir, *m.groups()), encoding="utf-8") as f:
+            return f.read()
+
+    @_safe
+    def lab_package(self):
+        """Analiz için bütün raporları tek zip dosyasında toplar ve klasörü açar. Hiçbir yere göndermez."""
+        path = make_package(self._folder, self._service.lab.dir)
+        if hasattr(os, "startfile"):
+            os.startfile(os.path.dirname(path))  # noqa: S606 - Windows gezgini
+        return path
 
     @_safe
     def refresh_data(self):

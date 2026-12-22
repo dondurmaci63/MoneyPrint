@@ -202,6 +202,25 @@ function renderExam(e) {
 }
 
 // ---------- veri ve raporlar ----------
+let openReport = null;
+// Raporların kullandığı kadar Markdown: başlık, liste, tablo, kalın. Metin önce kaçırılır.
+function md(text) {
+  const inline = (t) => esc(t).replace(/\*\*(.+?)\*\*/g, "<b>$1</b>");
+  let out = "", table = 0, list = false;
+  for (const l of text.split("\n")) {
+    const row = l.startsWith("|");
+    if (!row && table) { out += "</tbody></table></div>"; table = 0; }
+    if (!l.startsWith("- ") && list) { out += "</ul>"; list = false; }
+    if (row) {
+      if (/^\|(-+\|)+$/.test(l)) continue;
+      const cells = l.slice(1, -1).split(" | ").map((c) => c.trim());
+      out += table++ ? `<tr>${cells.map((c) => `<td>${inline(c)}</td>`).join("")}</tr>` : `<div class="scroll"><table class="table"><thead><tr>${cells.map((c) => `<th>${inline(c)}</th>`).join("")}</tr></thead><tbody>`;
+    } else if (/^#+ /.test(l)) out += `<h4>${inline(l.replace(/^#+ /, ""))}</h4>`;
+    else if (l.startsWith("- ")) { if (!list) { out += '<ul class="notes">'; list = true; } out += `<li>${inline(l.slice(2))}</li>`; }
+    else if (l.trim()) out += `<p>${inline(l)}</p>`;
+  }
+  return out + (table ? "</tbody></table></div>" : "") + (list ? "</ul>" : "");
+}
 const box = (n, v) => `<div class="param"><b>${v}</b><span>${n}</span></div>`;
 function renderData(e) {
   const v = e.veri, h = e.haber;
@@ -209,7 +228,9 @@ function renderData(e) {
   $("#newsBox").innerHTML = box("gün haber tonu", nf(h.gecmis_gun, 0)) + box("gün korku endeksi", nf(h.korku_gun, 0)) + box("arşivlenen haber", nf(h.arsiv, 0)) + (h.ilk ? box("haber başlangıcı", date(Date.parse(h.ilk))) + box("haber son gün", date(Date.parse(h.son))) : "");
   const wait = Math.max(1, Math.ceil(((h.tekrar || 0) - Date.now() / 1000) / 60));
   $("#newsErr").textContent = h.hata ? `Haber tonu kaynağı (GDELT) şu an ${h.hata === "yoğun" ? "yoğun" : "yanıt vermiyor"}. Yaklaşık ${wait} dakika sonra kendiliğinden yeniden denenecek, öğrenme bu sırada sürüyor.` : h.gecmis_gun ? "" : "Haber tonu geçmişi birazdan inecek.";
-  $("#reportList").innerHTML = e.raporlar.map((r) => `<span class="chip">${esc(r.replace("haftalik/", "Haftalık ").replace("gunluk/", "Günlük ").replace(".md", ""))}</span>`).join("") || `<span class="muted">İlk rapor lig başlayınca yazılır.</span>`;
+  $("#reportList").innerHTML = e.raporlar.map((r) => `<button class="chip ${r === openReport ? "on" : ""}" data-r="${esc(r)}">${esc(r.replace("haftalik/", "Haftalık ").replace("gunluk/", "Günlük ").replace(".md", ""))}</button>`).join("") || `<span class="muted">İlk rapor lig başlayınca yazılır.</span>`;
+  const ns = h.liste || [], up = ns.filter((n) => n.score > 0.1).length, down = ns.filter((n) => n.score < -0.1).length;
+  $("#newsMood").textContent = ns.length ? `Son ${ns.length} haber: ${up} olumlu, ${down} olumsuz, ${ns.length - up - down} nötr` : "";
   $("#labNews").innerHTML = (h.liste || []).slice(0, 15).map((n) => `<div class="li"><div class="li-main"><div class="li-title">${safeUrl(n.url) ? `<a href="${esc(safeUrl(n.url))}" target="_blank" rel="noopener">${esc(n.title)}</a>` : esc(n.title)}</div><div class="li-sub">${esc(n.source)}, ${ago(n.published)}</div></div><span class="senti ${n.score > 0.1 ? "p" : n.score < -0.1 ? "n" : "z"}">${n.score > 0.1 ? "olumlu" : n.score < -0.1 ? "olumsuz" : "nötr"}</span></div>`).join("") || `<div class="empty">Haberler toplanıyor.</div>`;
   $("#retired").innerHTML = e.lig.dusenler.length ? `<table class="table"><thead><tr><th>Bot</th><th>Neden</th><th>Son getiri</th><th>Süre</th></tr></thead><tbody>${e.lig.dusenler.map((b) => `<tr><td><b>${esc(b.ad)}</b></td><td class="muted">${esc(b.neden)}</td><td>${b.son ? signed(b.son.getiri) : "—"}</td><td>${b.son ? dayText(b.son.gun) : "—"}</td></tr>`).join("")}</tbody></table>` : `<div class="empty">Henüz ayrılan yok.</div>`;
   if (settings) { $("#labFolder").textContent = settings.folder; $("#labAuto").checked = !!settings.settings.autostart; }
@@ -228,6 +249,18 @@ function initLab() {
   $("#cmpChart").addEventListener("mousemove", (e) => { cmpHover = e.offsetX; if (E()) drawMulti($("#cmpChart"), cmpSel.map((id) => E().lig.tablo.find((r) => idOf(r) === id)).filter(Boolean)); });
   $("#cmpChart").addEventListener("mouseleave", () => { cmpHover = null; $("#cmpTip").classList.add("hidden"); renderLab(); });
   $("#openLab").addEventListener("click", act(() => call("open_folder", "reports")));
+  $("#reportList").addEventListener("click", act(async (e) => {
+    const r = e.target.dataset.r;
+    if (!r) return;
+    openReport = openReport === r ? null : r;
+    $("#reportView").classList.toggle("hidden", !openReport);
+    if (openReport) $("#reportView").innerHTML = md(await call("lab_report", r));
+    renderLab();
+  }));
+  $("#labZip").addEventListener("click", act(async (e) => {
+    e.target.disabled = true;
+    try { const p = await call("lab_package"); toast(`Paket hazır: ${p.split(/[\\/]/).pop()}`); } finally { e.target.disabled = false; }
+  }));
   $("#openData").addEventListener("click", act(() => call("open_folder", "data")));
   $("#labChoose").addEventListener("click", act(async () => { const r = await call("choose_folder"); if (r.changed) { toast("Klasör değişti ✓"); await loadSettings(); lab = null; labPoll(); } }));
   $("#labAuto").addEventListener("change", act(async (e) => { await call("set_autostart", e.target.checked); await loadSettings(); toast("Kaydedildi ✓"); }));

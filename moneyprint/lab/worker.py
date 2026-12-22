@@ -28,6 +28,7 @@ log = logging.getLogger("moneyprint.lab")
 POWER = {"hafif": (1, 0.3), "normal": (1, 1.0), "tam": (0, 1.0)}  # (kaç işlem, çalışma oranı); 0 = çekirdeğe göre
 LIVE_EVERY = 300
 NEWS_EVERY = 1800
+NEWS_TRIALS = 500
 DATA_EVERY = 24 * 3600
 
 _M: Market | None = None
@@ -179,6 +180,9 @@ class Lab:
         ready = self.news.sync_history()
         self._news_summary = self.news.summary()
         if ready:
+            if "haber" not in self.m.mood and "haber" in self.news.moods() and self.t.trials:
+                self.t.state["hedef"] += NEWS_TRIALS  # geçmiş sonradan geldi: haber filtresi de bu sezon denensin
+                self.t.save()
             self.m.refresh_moods(self.news.moods())
             self._lessons = None
             self.close_pool()  # yardımcı süreçler yeni haber filtresini diskten yeniden okur

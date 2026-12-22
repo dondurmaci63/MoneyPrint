@@ -139,13 +139,14 @@
         <div class="card"><div class="card-head"><h3>Haber verisi</h3></div><div class="params" id="newsBox"></div><div class="small muted" id="newsErr"></div>
           <p class="muted small">Kaynaklar: Binance ve Binance TR (fiyat), GDELT Project (haber tonu), Alternative.me (korku ve açgözlülük endeksi), haber siteleri.</p></div>
       </div>
-      <div class="card"><div class="card-head"><h3>Raporlar</h3><button class="btn btn-gold btn-sm" id="openLab">Rapor klasörünü aç</button></div>
-        <p class="muted">Günlük ve haftalık raporlar kendiliğinden yazılır. Bütün denemeler, sınavlar ve işlemler ayrıntılı tablo olarak aynı klasörde durur.</p>
-        <div id="reportList" class="chips"></div></div>
+      <div class="card"><div class="card-head"><h3>Raporlar</h3><div class="row"><button class="btn btn-ghost btn-sm" id="openLab">Klasörü aç</button><button class="btn btn-gold btn-sm" id="labZip">Claude için paket hazırla</button></div></div>
+        <p class="muted">Günlük ve haftalık raporlar kendiliğinden yazılır. Okumak için birine tıkla. "Claude için paket hazırla" bütün ayrıntılı verileri tek dosyada toplar, sohbete sürükleyip incelememi isteyebilirsin.</p>
+        <div id="reportList" class="chips"></div>
+        <div id="reportView" class="report hidden"></div></div>
       <div class="card"><div class="card-head"><h3>Uygulama</h3></div>
         <div class="folder-row"><span class="muted">Klasör</span><code id="labFolder"></code><button class="btn btn-ghost btn-sm" id="labChoose">Değiştir</button></div>
         <label class="check-row"><input type="checkbox" id="labAuto"> Windows açılınca uygulamayı başlat</label></div>
-      <div class="card"><div class="card-head"><h3>Son haberler</h3></div><div id="labNews" class="list news-list"></div></div>
+      <div class="card"><div class="card-head"><h3>Son haberler</h3><span class="muted small" id="newsMood"></span></div><div id="labNews" class="list news-list"></div></div>
       <div class="card"><div class="card-head"><h3>Ligden ayrılanlar</h3><span class="muted small">Sonuçları silinmez</span></div><div id="retired"></div></div>
     </section>
 

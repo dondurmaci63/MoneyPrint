@@ -58,3 +58,4 @@ span.chip { cursor: default; }
 /* 1.4: gerçek bot kontrolleri görünmez (app.js sınıfları değiştirse bile) */
 #toggleBtn, #statusDot, #modeBadge, #marketBadge, #warnBox, #botNav { display: none !important; }
 #newsErr:not(:empty) { margin-top: 12px; }
+.report { margin-top: 16px; padding-top: 6px; border-top: 1px solid var(--line); max-height: 520px; overflow: auto; }

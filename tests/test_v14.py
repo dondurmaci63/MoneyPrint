@@ -462,3 +462,32 @@ def test_ui_only_shows_learning():
     with open(os.path.join(web, "lab.css"), encoding="utf-8") as f:
         assert "#toggleBtn, #statusDot, #modeBadge, #marketBadge, #warnBox, #botNav { display: none !important; }" in f.read()
     assert os.path.exists(os.path.join(web, "mini.html"))
+
+
+def test_report_view_and_package_leak_nothing(tmp_path):
+    from moneyprint.app.api import Api
+    api = Api(str(tmp_path))
+    try:
+        d = tmp_path / "reports" / "ogrenme_1.4"
+        veri.write_atomic(str(d / "gunluk" / "2026-12-22.md"), "# Merhaba")
+        assert api.lab_report("gunluk/2026-12-22.md") == {"ok": True, "data": "# Merhaba"}
+        for bad in ("gunluk/../kontrol.json", "../../ayarlar.json", "gunluk/..%5Cx.md", "C:/x.md"):
+            assert not api.lab_report(bad)["ok"]
+        api.save_settings({}, {"binance_tr_api_key": "GIZLI", "binance_tr_api_secret": "GIZLI"})
+        with zipfile.ZipFile(api.lab_package()["data"]) as z:
+            assert "gunluk/2026-12-22.md" in z.namelist()
+            assert not any(b"GIZLI" in z.read(n) for n in z.namelist())
+    finally:
+        api._service.shutdown()
+
+
+def test_late_news_history_gets_tried_this_season(tmp_path, monkeypatch):
+    mk = market(400)
+    lab = worker.Lab(str(tmp_path), news=NewsData(str(tmp_path), FakeNews()))
+    lab.m, lab.t.trials = mk, {"x": {}}
+    goal, t = lab.t.state["hedef"], [1_800_000_000]
+    monkeypatch.setattr("moneyprint.lab.haber.time.time", lambda: t[0])
+    for _ in range(6):
+        lab.sync_news_history()
+        t[0] += 30
+    assert "haber" in lab.m.mood and lab.t.state["hedef"] == goal + worker.NEWS_TRIALS
