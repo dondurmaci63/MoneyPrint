@@ -1,10 +1,9 @@
-"""Şansla kazananı ayıklayan ölçüler (yalnızca standart kütüphane).
+"""Şansla kazananı ayıklayan ölçüler.
 
-- reality_check: White'ın Gerçeklik Testi (2000), blok bootstrap ile. Hiçbir deneme gerçekten iyi olmasaydı, birbirine
-  benzeyen bu kadar denemenin en iyisi ne kadar parlardı? Şans testi budur: DSR denemeleri bağımsız sayar, bizimkiler
-  aynı coinlerde oynadığı için çıtayı ölçülen değerin yaklaşık dörtte bir üstüne koyuyordu.
-- dsr: Deflated Sharpe Ratio (Bailey ve López de Prado, 2014). Çok sayıda denemenin en iyisi, becerisiz
-  denemelerin beklenen en iyisinden gerçekten iyi mi? Deneme sayısı arttıkça çıta yükselir.
+- luck: White'ın Gerçeklik Testi (2000), blok bootstrap ile. Hiçbir aday gerçekten iyi olmasaydı, birbirine benzeyen bu
+  kadar adayın en iyisi ne kadar parlardı? Her adayın Sharpe'ı kendi bootstrap dağılımının %99'luk değerine bölünür; yoksa az
+  işlem yapan birkaç botun uçuk dağılımı herkesin sınırını yükseltir. Yapay veride beceri yokken yaklaşık 40'ta 1 geçirir.
+- alpha: getiriden piyasanın (BTC) hediye ettiği kısım çıkarılır; yükselen piyasada elde tutmak beceri sayılmaz.
 - pbo: Probability of Backtest Overfitting, CSCV yöntemi (Bailey ve ark., 2017). Bir yarıda en iyi görünen ayar
   diğer yarıda ne sıklıkla ortalamanın altına düşüyor? 0,5 civarı "seçim şanstan ibaret" demektir.
 """
@@ -12,15 +11,10 @@
 from __future__ import annotations
 
 import itertools
-import math
-import random
 import statistics
-from operator import mul
-from statistics import NormalDist
 from typing import Sequence
 
-N01 = NormalDist()
-EULER = 0.5772156649015329
+import numpy as np
 
 
 def sharpe(r: Sequence[float]) -> float:
@@ -31,107 +25,67 @@ def sharpe(r: Sequence[float]) -> float:
     return statistics.fmean(r) / sd if sd > 1e-12 else 0.0
 
 
-def moments(r: Sequence[float]) -> tuple[float, float]:
-    """(çarpıklık, HAM basıklık; normal dağılımda 3)."""
-    m = statistics.fmean(r)
-    d = [x - m for x in r]
-    v = statistics.fmean([x * x for x in d])
-    if v < 1e-18:
-        return 0.0, 3.0
-    return statistics.fmean([x ** 3 for x in d]) / v ** 1.5, statistics.fmean([x ** 4 for x in d]) / v ** 2
+def alpha(r: Sequence[float], market: Sequence[float]) -> list[float]:
+    """Piyasayla birlikte hareketi çıkarılmış getiri (ortalaması korunur)."""
+    x, b = np.asarray(r, float), np.asarray(market, float)
+    n = min(len(x), len(b))
+    x, b = x[:n], b[:n]
+    d = b - b.mean()
+    var = float(d @ d)
+    beta = float((x - x.mean()) @ d) / var if var > 1e-12 else 0.0
+    return (x - max(beta, 0.0) * b).tolist()
 
 
-def expected_max_sharpe(n: int, var: float) -> float:
-    if n < 2:
-        return 0.0
-    return math.sqrt(max(var, 0.0)) * ((1 - EULER) * N01.inv_cdf(1 - 1 / n)
-                                       + EULER * N01.inv_cdf(1 - 1 / (n * math.e)))
+def luck(series: Sequence[Sequence[float]], boots: int = 2000, block: int = 4, seed: int = 1) -> list[float]:
+    """Her aday için: bu aday, bütün ailenin en iyisi olarak yalnızca şansla bu kadar parlamış olabilir mi? (0-1)
 
-
-def dsr(r: Sequence[float], n_trials: int, sharpe_var: float) -> float:
-    """Seçilen ayarın gerçek Sharpe'ının, n becerisiz denemenin beklenen en iyisini geçme olasılığı (0-1)."""
-    if len(r) < 10:
-        return 0.0
-    sr = sharpe(r)
-    skew, kurt = moments(r)
-    v = 1 - skew * sr + (kurt - 1) / 4 * sr * sr
-    if v <= 0:
-        return 0.0
-    return N01.cdf((sr - expected_max_sharpe(n_trials, sharpe_var)) * math.sqrt(len(r) - 1) / math.sqrt(v))
-
-
-def boot_max(trials: Sequence[Sequence[float]], boots: int = 200, block: int = 4, seed: int = 1) -> list[float]:
-    """Ortalaması sıfırlanmış denemelerin, haftaları blok blok yeniden çekilince ulaştığı en yüksek Sharpe'lar.
-
-    Aynı uzunluk ve tohumda haftalar hep aynı sırayla çekilir; bu yüzden farklı turların listeleri eleman eleman en
-    büyüğü alınarak birleştirilebilir ve sonuç bütün turlar bir arada hesaplanmış gibi olur.
+    series: aynı haftalardaki getiriler; bugüne kadar sınava giren BÜTÜN adaylar burada olmalıdır.
     """
-    if not trials:
+    if not len(series):
         return []
-    t = len(trials[0])
-    zs = []
-    for r in trials:
-        m, sd = statistics.fmean(r), statistics.pstdev(r)
-        if sd > 1e-9:
-            z = [(x - m) / sd for x in r]
-            zs.append((z, [x * x for x in z]))
-    rng, out = random.Random(seed), []
-    for _ in range(boots):
-        w, n = [0] * t, 0
-        while n < t:
-            i = rng.randrange(t)
-            for j in range(min(block, t - n)):
-                w[(i + j) % t] += 1
-            n += block
-        best = 0.0
-        for z, z2 in zs:
-            m = sum(map(mul, w, z)) / t
-            if m > 0:
-                v = sum(map(mul, w, z2)) / t - m * m
-                if v > 0:
-                    best = max(best, m / math.sqrt(v))
-        out.append(best)
-    return out
-
-
-def luck(r: Sequence[float], maxima: Sequence[float]) -> float:
-    """Bu Sharpe'ın yalnızca şansla ortaya çıkma olasılığı (0-1)."""
-    if not maxima:
-        return 1.0
-    sr = sharpe(r)
-    return (1 + sum(x >= sr for x in maxima)) / (len(maxima) + 1)
+    x = np.asarray(series, float)
+    t = x.shape[1]
+    sd = x.std(1)
+    live = sd > 1e-9
+    out = np.ones(len(x))
+    if t < block * 5 or not live.any():
+        return out.tolist()
+    z = (x[live] - x[live].mean(1, keepdims=True)) / sd[live, None]
+    rng = np.random.default_rng(seed)
+    start = rng.integers(0, t, (boots, -(-t // block)))
+    idx = ((start[:, :, None] + np.arange(block)) % t).reshape(boots, -1)[:, :t]
+    w = np.stack([np.bincount(row, minlength=t) for row in idx]).astype(float)
+    peak = np.full(boots, -np.inf)
+    scale = np.zeros(len(z))
+    for a in range(0, len(z), 500):  # bellek
+        m = z[a: a + 500] @ w.T / t
+        scale[a: a + 500] = np.maximum(np.quantile(m, 0.99, axis=1), 1e-9)
+        peak = np.maximum(peak, (m / scale[a: a + 500, None]).max(0))
+    stat = x[live].mean(1) / sd[live] / scale
+    peak.sort()
+    out[live] = (1 + boots - np.searchsorted(peak, stat, side="left")) / (boots + 1)
+    return out.tolist()
 
 
 def pbo(trials: Sequence[Sequence[float]], blocks: int = 10) -> float | None:
-    """Bütün denemelerin AYNI tarihlerdeki getirileri gerekir (elenenler dahil)."""
+    """Bütün denemelerin AYNI tarihlerdeki getirileri gerekir."""
     if len(trials) < 10 or len(trials[0]) < blocks * 4:
         return None
-    size = len(trials[0]) // blocks
-    skip = len(trials[0]) - size * blocks
-    stats = []
-    for r in trials:
-        parts = [r[skip + b * size: skip + (b + 1) * size] for b in range(blocks)]
-        stats.append(([sum(p) for p in parts], [sum(x * x for x in p) for p in parts]))
-    n = size * blocks // 2
+    x = np.asarray(trials, float)
+    size = x.shape[1] // blocks
+    x = x[:, x.shape[1] - size * blocks:].reshape(len(x), blocks, size)
+    s1, s2, n = x.sum(2), (x * x).sum(2), size * blocks // 2
 
-    def sr(s1: float, s2: float) -> float:
-        var = (s2 - s1 * s1 / n) / (n - 1)
-        return s1 / n / math.sqrt(var) if var > 1e-18 else 0.0
-
-    totals = [(sum(a), sum(b)) for a, b in stats]
+    def sr(a: np.ndarray, b: np.ndarray) -> np.ndarray:
+        var = (b - a * a / n) / (n - 1)
+        return np.where(var > 1e-18, a / n / np.sqrt(np.maximum(var, 1e-18)), 0.0)
     bad = count = 0
     for combo in itertools.combinations(range(blocks), blocks // 2):
-        ins, outs = [], []
-        for (a, b), (ta, tb) in zip(stats, totals):
-            s1 = s2 = 0.0
-            for k in combo:
-                s1 += a[k]
-                s2 += b[k]
-            ins.append(sr(s1, s2))
-            outs.append(sr(ta - s1, tb - s2))
-        v = outs[max(range(len(ins)), key=ins.__getitem__)]
-        rank = (sum(x < v for x in outs) + sum(x <= v for x in outs) + 1) / 2
-        bad += rank / (len(outs) + 1) <= 0.5
+        a, b = s1[:, combo].sum(1), s2[:, combo].sum(1)
+        outs = sr(s1.sum(1) - a, s2.sum(1) - b)
+        v = outs[int(sr(a, b).argmax())]
+        rank = ((outs < v).sum() + (outs <= v).sum() + 1) / 2
+        bad += bool(rank / (len(outs) + 1) <= 0.5)
         count += 1
     return bad / count
 

@@ -4,9 +4,12 @@ const LAB_VIEWS = { train: renderTrain, compare: renderCompare, learn: renderLea
 const SERIES = ["#3987e5", "#d95926", "#199e70", "#c98500"];
 let lab = null, selBot = null, cmpSel = [], cmpColor = {}, cmpHover = null;
 
-const E = () => (lab && lab.ekran && lab.ekran.surum === 2 ? lab.ekran : null);  // eski sürümün ekranı gösterilmez
+const E = () => (lab && lab.ekran && lab.ekran.surum === 3 ? lab.ekran : null);  // eski sürümün ekranı gösterilmez
 const lbl = (k) => { const e = E().etiketler; return e.ad[k] || k; };
+const rule = ([n, op, x]) => `${E().etiketler.bilgi[n] || n} ${nf(x, 2).replace(/,?0+$/, "") || "0"} ${op === ">" ? "üstünde" : "altında"}`;
 const val = (k, v) => {
+  if (k === "al" || k === "sat") return v.map(rule).join("; ");
+  if (k === "uyeler") return v.map(botTitle).join("; ");
   const m = E().etiketler.deger[k] || {};
   let s = String(v);
   if (typeof v === "boolean") s = v ? "True" : "False";
@@ -18,7 +21,7 @@ const signed = (v) => `<span class="${cls(v)}">${p1(v)}</span>`;
 const date = (ms) => new Date(ms).toLocaleDateString("tr-TR");
 const PARAM_ORDER = ["strategy_name", "interval", "coin_secim", "coin_k", "exposure", "max_pos", "cash_usdt", "market_filter", "stop_atr", "take_profit_atr", "trailing_atr", "vol_target", "max_dd_pct", "cooldown_candles"];
 const paramsOf = (p) => [...PARAM_ORDER.filter((k) => k in p), ...Object.keys(p).filter((k) => !PARAM_ORDER.includes(k) && k !== "random_seed")];
-const botTitle = (p) => `${val("strategy_name", p.strategy_name)}, ${val("interval", p.interval)}, ${val("coin_secim", p.coin_secim)}`;
+const botTitle = (p) => p.uyeler ? `Takım: ${p.uyeler.map((q) => val("strategy_name", q.strategy_name)).join(" + ")}` : `${val("strategy_name", p.strategy_name)}, ${val("interval", p.interval)}, ${val("coin_secim", p.coin_secim)}`;
 const nTests = () => Object.keys(E().testler).length;
 const champStatus = (r) => (r.kasa ? (r.kasa.gecti ? ["win", "★ Güvenilir"] : ["", "Son sınavda kaldı"]) : r.tam ? ["lead", "▲ Hepsini geçti"] : ["try", "Aday"]);
 
@@ -53,7 +56,7 @@ function renderTrain(e) {
   $("#nowBar").style.width = `${e.is.yuzde ?? (s.sezonda / s.hedef) * 100}%`;
 
   $("#kTrials").textContent = nf(s.deneme, 0);
-  $("#kTrialsSub").textContent = s.sn_deneme ? `ayar başına ${nf(s.sn_deneme, 1)} sn` : "";
+  $("#kTrialsSub").textContent = s.sn_deneme ? `dakikada ${nf(60 / s.sn_deneme, 0)} ayar, ${s.paralel} çekirdek` : "";
   $("#kExams").textContent = nf(e.sinanan, 0);
   $("#kExamsSub").textContent = e.sinav_sayisi ? `${e.sinav_sayisi} sınavda, her ayar bir kez` : "ilk sınav bu turdan sonra";
   const lead = ch[0], good = ch.filter((r) => r.kasa && r.kasa.gecti);
@@ -61,6 +64,7 @@ function renderTrain(e) {
   $("#kLeadSub").textContent = lead ? `${lead.not} / ${nTests()} testi geçti` : "";
   $("#kWinner").textContent = good.length ? good[0].ad : "Henüz yok";
   $("#kWinnerSub").textContent = good.length ? "bütün testleri ve son sınavı geçti" : `${nTests()} test ve son sınav gerekir`;
+  renderMethods(e);
   $("#champHint").textContent = ch.length ? "Bütün sınavların en başarılıları. Ayrıntı için tıkla." : "";
   $("#champTable tbody").innerHTML = ch.map((r, i) => {
     const [c, n] = champStatus(r);
@@ -74,6 +78,16 @@ function renderTrain(e) {
   $("#roundTable tbody").innerHTML = rounds.map((t) => `<tr><td>${t.no}</td><td>${nf(t.turda, 0)}</td><td>${nf(t.en_iyi ?? 0, 1)}</td><td><span class="${cls(t.fark)}">${t.fark > 0 ? "+" : ""}${nf(t.fark ?? 0, 1)} puan</span></td><td>${t.en_not} / ${nTests()}</td><td>${t.gecen}</td></tr>`).join("");
   $("#roundTable").classList.toggle("hidden", !rounds.length);
   $("#roundEmpty").classList.toggle("hidden", !!rounds.length);
+}
+
+let diaryAll = false;
+function renderMethods(e) {
+  const top = Math.max(...e.yontemler.map((m) => m.pay));
+  $("#methodTable tbody").innerHTML = e.yontemler.map((m) => `<tr><td title="${esc(m.aciklama)}"><b>${esc(m.etiket)}</b><div class="muted small">${esc(m.aciklama)}</div></td><td><div class="share"><i style="width:${(m.pay / top) * 100}%"></i></div><span class="small">%${nf(m.pay, 0)}</span></td><td>${nf(m.deneme, 0)}</td><td>${m.en_iyi == null ? "—" : nf(m.en_iyi, 1)}</td><td>${m.en_not == null ? "—" : `${m.en_not} / ${nTests()}`}</td></tr>`).join("");
+  const rows = e.gunce.slice(0, diaryAll ? 20 : 3);
+  $("#diary").innerHTML = rows.map((g) => `<div class="day"><b>Tur ${g.no}</b> <span class="muted small">${ts(g.ts * 1000)}</span><ul>${g.metin.map((t) => `<li>${esc(t)}</li>`).join("")}</ul></div>`).join("") || `<div class="empty">İlk tur bitince ne denendiği ve ne öğrenildiği burada yazar.</div>`;
+  $("#diaryMore").classList.toggle("hidden", e.gunce.length <= 3);
+  $("#diaryMore").textContent = diaryAll ? "Kısalt" : "Eski turlar";
 }
 
 function renderBot(r, e) {
@@ -171,18 +185,20 @@ function groupTable(rows, title) {
 function renderLearn(e) {
   const d = e.dersler, g = d.gruplar;
   $("#lessonNotes").innerHTML = d.notlar.map((n) => `<li>${esc(n)}</li>`).join("");
-  const all = d.ayarlar.flatMap((a) => a.degerler.map((v) => v.ortanca));
-  const lo = Math.min(...all), hi = Math.max(...all);
-  $("#effects").innerHTML = d.ayarlar.slice(0, 14).map((a) => `<div class="effect"><h4>${esc(a.etiket)}<span>fark ${nf(a.etki, 1)} puan</span></h4>${a.degerler.map((v) => `<div class="ev" title="${v.n} deneme"><span>${esc(v.etiket)}</span><div class="dot-track"><i style="left:${hi > lo ? ((v.ortanca - lo) / (hi - lo)) * 100 : 50}%"></i></div><b>${nf(v.ortanca, 1)}</b></div>`).join("")}</div>`).join("") || `<div class="empty">Yeterli deneme birikince görünür.</div>`;
+  const hi = Math.max(40, ...d.ayarlar.flatMap((a) => a.degerler.map((v) => v.pay)));
+  $("#effects").innerHTML = d.ayarlar.slice(0, 14).map((a) => `<div class="effect"><h4>${esc(a.etiket)}<span>${a.az ? "az deneme" : `fark ${nf(a.etki, 0)} puan`}</span></h4>${(a.degerler.length > 8 ? [...a.degerler.slice(0, 4), ...a.degerler.slice(-4)] : a.degerler).map((v) => `<div class="ev" title="${v.n} deneme"><span>${esc(v.etiket)}</span><div class="dot-track"><u style="left:${(20 / hi) * 100}%"></u><i style="left:${(v.pay / hi) * 100}%"></i></div><b>%${nf(v.pay, 0)}</b></div>`).join("")}</div>`).join("") || `<div class="empty">Yeterli deneme birikince görünür.</div>`;
   $("#gMarket").innerHTML = groupTable([...(g.piyasa || []), ...(g.yil || [])], "Dönem");
   const c = g.coin || [];
   $("#gCoin").innerHTML = groupTable(c.length > 12 ? [...c.slice(0, 6), ...c.slice(-6)] : c, c.length > 12 ? "En iyi 6 ve en zayıf 6" : "Coin");
   $("#gExit").innerHTML = groupTable(g.cikis, "Çıkış nedeni");
-  $("#gNews").innerHTML = d.haber.length ? `<table class="table"><thead><tr><th>Durum</th><th>Gün</th><th>BTC artan</th><th>Ortalama</th></tr></thead><tbody>${d.haber.map((r) => `<tr><td><b>${esc(r.durum)}</b></td><td>${r.gun}</td><td>%${nf(r.artan, 0)}</td><td>${signed(r.ort_7gun)}</td></tr>`).join("")}</tbody></table>` : `<div class="empty">Haber geçmişi inince dolar.</div>`;
+  const t = (x) => `<span class="${Math.abs(x) >= 2 ? "yes" : "muted"}">${nf(x, 1)}</span>`;
+  $("#gNews").innerHTML = d.haber.length ? `<table class="table"><thead><tr><th>Olay</th><th>Kaç kez</th><th>Ortalama</th><th title="2'nin altı kanıt sayılmaz">Kanıt gücü</th></tr></thead><tbody>${d.haber.map((r) => `<tr><td><b>${esc(r.durum)}</b></td><td>${r.gun}</td><td>${signed(r.ort_7gun)}</td><td>${r.t ? t(r.t) : "—"}</td></tr>`).join("")}</tbody></table>` : `<div class="empty">Haber geçmişi inince dolar.</div>`;
+  const w = d.kelimeler || {};
+  $("#gWords").innerHTML = w.liste && w.liste.length ? `<p class="muted small">${nf(w.baslik, 0)} başlıkta ${nf(w.kelime, 0)} kelime incelendi. Bu kadar kelimeden bazıları şansla öne çıkar, bu yüzden kanıt gücü en az ${nf(w.sinir, 1)} olmalı: ${w.kesin ? `<b>${w.kesin} kelime geçti.</b>` : "<b>henüz geçen yok.</b>"}</p><table class="table"><thead><tr><th>Kelime</th><th>Kaç kez</th><th>Ortalama</th><th>Kanıt gücü</th></tr></thead><tbody>${w.liste.map((r) => `<tr><td><b>${esc(r.durum)}</b></td><td>${r.gun}</td><td>${signed(r.ort_7gun)}</td><td><span class="${Math.abs(r.t) >= w.sinir ? "yes" : "muted"}">${nf(r.t, 1)}</span></td></tr>`).join("")}</tbody></table>` : `<div class="empty">Geçmiş başlıklar indikçe dolar.</div>`;
 }
 
 // ---------- sınav ----------
-const TEST_INFO = { zaman: "Yeri ve uzunluğu her sınavda kurayla değişen dört dönemde BTC'yi ve sepeti geçmeli, yükselişten de en az çeyrek pay almalı.", coin: "Hiç görmediği coinlerde de sepetten iyi olmalı.", masraf: "Komisyon ve fiyat kayması iki katına çıksa da kârda kalmalı.", kriz: "Mart 2020 gibi çöküşlerde sepetin yarısından az kaybetmeli.", zar: "Zar atan 30 botun %95'inden iyi olmalı.", komsu: "Ayarı biraz değişince bozulmamalı.", sans: "Bugüne kadarki bütün denemeler hesaba katılınca şansla açıklanamamalı." };
+const TEST_INFO = { zaman: "Yeri ve uzunluğu her sınavda kurayla değişen dört dönemde BTC'yi ve sepeti geçmeli, yükselişten de en az çeyrek pay almalı.", coin: "Hiç görmediği coinlerde de sepetten iyi olmalı.", masraf: "Komisyon ve fiyat kayması iki katına çıksa da kârda kalmalı.", kriz: "Mart 2020 gibi çöküşlerde sepetin yarısından az kaybetmeli.", zar: "Zar atan 30 botun %95'inden iyi olmalı.", komsu: "Ayarı biraz değişince bozulmamalı.", sans: "BTC'nin kendi kazancı çıkarılınca, sınava giren bütün ayarlar hesaba katılınca başarısı şansla açıklanamamalı." };
 function renderExam(e) {
   $("#testList").innerHTML = Object.entries(e.testler).map(([k, n]) => `<div><b>${esc(n)}</b>${TEST_INFO[k] || ""}</div>`).join("") + `<div class="vault"><b>🔒 Son sınav</b>2018-2019 dönemi hiç kullanılmadı. Yalnızca hepsini geçen ayar, bir kez girer; her açılışta sınır yükselir.</div>`;
   const x = e.sinav;
@@ -219,7 +235,8 @@ const box = (n, v) => `<div class="param"><b>${v}</b><span>${n}</span></div>`;
 function renderData(e) {
   const v = e.veri, h = e.haber;
   $("#dataBox").innerHTML = box("TRY coini", nf(v.coin, 0)) + box("küresel coin", nf(v.kuresel.coin, 0)) + box("saatlik mum", nf(v.mum + v.kuresel.mum, 0)) + box("tamlık", `%${nf(v.tamlik, 2)}`) + box("listeden kalkan coin", nf(v.listeden_kalkan, 0)) + box("eksik saat", nf(v.eksik_saat, 0)) + box("ani sıçrama", nf(v.ani_sicrama, 0)) + box("başlangıç", v.kuresel.ilk || v.ilk ? date(Date.parse(v.kuresel.ilk || v.ilk)) : "—") + box("son gün", v.son ? date(Date.parse(v.son)) : "—") + box("diskteki yer", `${nf(v.boyut / 1048576, 0)} MB`);
-  $("#newsBox").innerHTML = box("gün haber tonu", nf(h.gecmis_gun, 0)) + box("gün korku endeksi", nf(h.korku_gun, 0)) + box("gün fonlama oranı", nf(h.fonlama_gun, 0)) + box("arşivlenen haber", nf(h.arsiv, 0)) + (h.ilk ? box("haber başlangıcı", date(Date.parse(h.ilk))) + box("haber son gün", date(Date.parse(h.son))) : "");
+  $("#newsBox").innerHTML = box("gün haber tonu", nf(h.gecmis_gun, 0)) + box("gün korku endeksi", nf(h.korku_gun, 0)) + box("gün fonlama oranı", nf(h.fonlama_gun, 0)) + box("haber başlığı", nf(h.gecmis_baslik, 0)) + box("başlığı inen hafta", `${nf(h.gecmis_hafta, 0)} / ${nf(h.gecmis_hedef, 0)}`) + (h.ilk ? box("haber başlangıcı", date(Date.parse(h.ilk))) + box("haber son gün", date(Date.parse(h.son))) : "");
+  $("#sourceTable tbody").innerHTML = e.kaynaklar.map((k) => `<tr><td><b>${esc(k.baslik)}</b></td><td>${nf(k.gun, 0)}</td><td>${k.ilk ? date(Date.parse(k.ilk)) : "—"}</td><td>${k.son ? date(Date.parse(k.son)) : k.hata ? `<span class="muted">${esc(k.hata)}, yeniden denenecek</span>` : "sırada"}</td></tr>`).join("");
   const wait = Math.max(1, Math.ceil(((h.tekrar || 0) - Date.now() / 1000) / 60));
   $("#newsErr").textContent = h.hata ? `Haber tonu kaynağı (GDELT) şu an ${h.hata === "yoğun" ? "yoğun" : "yanıt vermiyor"}. Yaklaşık ${wait} dakika sonra kendiliğinden yeniden denenecek, öğrenme bu sırada sürüyor.` : h.gecmis_gun ? "" : "Haber tonu geçmişi birazdan inecek.";
   $("#reportList").innerHTML = e.raporlar.map((r) => `<button class="chip ${r === openReport ? "on" : ""}" data-r="${esc(r)}">${esc(r.replace("haftalik/", "Haftalık ").replace("gunluk/", "Günlük ").replace(".md", ""))}</button>`).join("") || `<span class="muted">İlk rapor 200 denemeden sonra yazılır.</span>`;
@@ -238,6 +255,7 @@ function initLab() {
   }));
   $("#power").addEventListener("click", act(async (e) => { const v = e.target.dataset.v; if (v) { await call("lab_power", v); await labPoll(); } }));
   $("#champTable").addEventListener("click", (e) => { const r = e.target.closest("tr[data-id]"); if (r) { selBot = selBot === r.dataset.id ? null : r.dataset.id; renderLab(); if (selBot) $("#botCard").scrollIntoView({ block: "nearest" }); } });
+  $("#diaryMore").addEventListener("click", () => { diaryAll = !diaryAll; renderLab(); });
   $("#cmpChips").addEventListener("click", (e) => { if (e.target.dataset.id) { pick(e.target.dataset.id); renderLab(); } });
   $("#cmpChart").addEventListener("mousemove", (e) => { cmpHover = e.offsetX; if (E()) drawMulti($("#cmpChart"), cmpSel.map((id) => cmpRows(E()).find((r) => r.id === id)).filter(Boolean)); });
   $("#cmpChart").addEventListener("mouseleave", () => { cmpHover = null; $("#cmpTip").classList.add("hidden"); renderLab(); });

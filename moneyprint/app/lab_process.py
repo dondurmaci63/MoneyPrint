@@ -12,7 +12,7 @@ import time
 from ..lab.veri import read_json, screen_path, write_json
 
 log = logging.getLogger("moneyprint")
-POWERS = ("hafif", "normal", "tam")
+POWERS = ("otomatik", "hafif", "normal", "tam")
 STALE = 180  # sn; bu kadar süredir ekran yazılmadıysa süreç yanıt vermiyor sayılır
 
 
@@ -27,7 +27,7 @@ class LabProcess:
         self._lock = threading.RLock()
         self._last_start = 0.0
         self._cache: tuple[float, dict] = (0.0, {})
-        self.control = {"acik": default_on, "guc": "normal", **read_json(self._p("kontrol.json"), {})}
+        self.control = {"acik": default_on, "guc": "otomatik", **read_json(self._p("kontrol.json"), {})}
         self._closing = False
 
     def _p(self, name: str) -> str:
@@ -125,7 +125,7 @@ class LabProcess:
     def mini(self) -> dict:
         s = self.screen()
         e = s["ekran"] or {}
-        if e.get("surum") != 2:  # güncellemeden hemen sonra eski sürümün dosyası
+        if e.get("surum") != 3:  # güncellemeden hemen sonra eski sürümün dosyası
             e = {}
         rows = e.get("sampiyonlar") or []
         lead = rows[0] if rows else None

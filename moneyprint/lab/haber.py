@@ -3,6 +3,8 @@
 Geçmiş (günlük):
   haber/ton_gecmisi.csv    GDELT'in dünya basınından ölçtüğü ton (olumlu/olumsuz) ve haber yoğunluğu, 2017'den bugüne.
                            2026 sonuna kadarı uygulamayla gelir (haber_gecmisi.csv), yalnızca yeni günler iner.
+                           Konu serileri de buradadır: saldırı, yasak, kurumsal ilgi, faiz haberlerinin yoğunluğu.
+  haber/basliklar/YYYY.csv geçmiş haber başlıkları (GDELT, haftada en çok 250); en yeniden 2017'ye doğru kendi kendine iner
   haber/korku_endeksi.csv  Alternative.me Korku & Açgözlülük Endeksi, 2018'den bugüne
   haber/fonlama.csv        Binance BTC vadeli fonlama oranı (günlük ortalama, %), 2020'den bugüne
 Güncel:
@@ -21,6 +23,7 @@ import csv
 import io
 import logging
 import os
+import re
 import statistics
 import time
 import zipfile
@@ -44,8 +47,26 @@ QUERIES = {
     "genel": "(bitcoin OR cryptocurrency OR ethereum) sourcelang:english",
     "olumsuz": "(bitcoin OR cryptocurrency) (hack OR ban OR lawsuit OR fraud OR bankruptcy) sourcelang:english",
 }
+TOPICS = {  # ad: (başlık, GDELT sorgusu)
+    "saldiri": ("Hack ve dolandırıcılık", "(hack OR hacked OR stolen OR scam OR fraud)"),
+    "yasak": ("Yasak ve düzenleme", "(ban OR crackdown OR lawsuit OR regulation OR SEC)"),
+    "kurumsal": ("Kurumsal ilgi ve ETF", "(ETF OR institutional OR BlackRock OR adoption)"),
+    "faiz": ("Faiz ve enflasyon", '("interest rates" OR inflation OR "Federal Reserve")'),
+    "cokus": ("Çöküş ve iflas", "(crash OR plunge OR bankruptcy OR collapse)"),
+    "rekor": ("Rekor ve yükseliş", '("record high" OR rally OR surge OR soars)'),
+}
+for _k, (_t, _q) in TOPICS.items():
+    QUERIES[_k] = f"(bitcoin OR cryptocurrency) {_q} sourcelang:english"
+STOP = frozenset("the a an and or of to in on for with at by from as is are was be it its this that has have will after over "
+                 "new says how what why your you s us up out now more than into amid could may can not but about crypto bitcoin "
+                 "btc cryptocurrency cryptocurrencies ve bir bu için ile de da".split())
 SERIES = [("genel_ton", "genel", "timelinetone"), ("genel_yogunluk", "genel", "timelinevol"),
-          ("olumsuz_yogunluk", "olumsuz", "timelinevol")]
+          ("olumsuz_yogunluk", "olumsuz", "timelinevol"), *((f"konu_{k}", k, "timelinevol") for k in TOPICS)]
+SERIES_TITLES = {"genel_ton": "Haber tonu", "genel_yogunluk": "Kripto haberi yoğunluğu", "olumsuz_yogunluk": "Kötü haber yoğunluğu",
+                 "korku": "Korku endeksi", "fonlama": "BTC fonlama oranı", "baslik_puani": "Başlık puanı",
+                 **{f"konu_{k}": f"{v[0]} haberleri" for k, v in TOPICS.items()}}
+WEEK = 7 * 86400
+FIRST_WEEK = 1483315200  # 2 Ocak 2017, Pazartesi
 RSS = ["https://cointelegraph.com/rss", "https://decrypt.co/feed", "https://www.aa.com.tr/tr/rss/default?cat=ekonomi",
        "https://www.bloomberght.com/rss"]
 
@@ -68,6 +89,7 @@ class NewsData:
         self.session = session or requests
         self.pause = pause
         self.state = read_json(os.path.join(self.dir, "durum.json"), {"son": 0, "hata": ""})
+        self._titles: list | None = None
         self.history = self._read(PACKED)  # os.path.join tam yolu olduğu gibi bırakır
         for d, v in self._read("ton_gecmisi.csv").items():
             self.history.setdefault(d, {}).update(v)
@@ -88,11 +110,12 @@ class NewsData:
     def sync_history(self, now: float | None = None) -> bool:
         """Sıradaki TEK isteği yapar ve hemen döner; öğrenme beklemez. True: bütün seriler güncel, yeni veri var.
 
-        GDELT bütün dönemi tek yanıtta günlük olarak veriyor, bu yüzden toplam üç istek yeter. Kaynak sınır koyarsa
+        GDELT bütün dönemi tek yanıtta günlük olarak veriyor, bu yüzden seri başına tek istek yeter. Kaynak sınır koyarsa
         (429) ara her seferinde ikiye katlanır (1 dakikadan en çok 1 saate) ve kalınan yerden sürer.
         """
         now = now or time.time()
-        if now < self.state.get("sonraki", 0) or now - self.state["son"] < DAY / 1000:
+        done = self.state.setdefault("alinan", {})
+        if now < self.state.get("sonraki", 0) or now - self.state["son"] < DAY / 1000 and all(x[0] in done for x in SERIES):
             return False
         if now - self.state.get("korku_ts", 0) > DAY / 1000:
             try:
@@ -100,7 +123,6 @@ class NewsData:
                 self.state["korku_ts"] = now
             except Exception as exc:  # noqa: BLE001 - tonu engellemesin, sonraki turda yeniden denenir
                 log.warning("Korku endeksi geçmişi alınamadı: %s", exc)
-        done = self.state.setdefault("alinan", {})
         todo = [x for x in SERIES if now - done.get(x[0], 0) > DAY / 1000]
         if todo:
             name, q, mode = todo[0]
@@ -189,6 +211,76 @@ class NewsData:
             ",".join([d, *(str(self.history[d].get(c, "")) for c in cols)]) + "\n" for d in sorted(self.history)))
         write_json(self.path("durum.json"), self.state)
 
+    # --- geçmiş başlıklar ---------------------------------------------------------------
+    def sync_headlines(self, now: float | None = None) -> bool:
+        """Eksik haftalardan en yenisini indirir; her çağrıda en çok bir istek. True: yeni başlık geldi."""
+        now = now or time.time()
+        if now < self.state.get("sonraki", 0) or now < self.state.get("baslik_sonraki", 0):
+            return False
+        got = set(self.state.setdefault("haftalar", []))
+        week = FIRST_WEEK + int((now - 2 * 86400 - FIRST_WEEK) // WEEK - 1) * WEEK
+        while week in got:
+            week -= WEEK
+        if week < FIRST_WEEK:
+            self.state["baslik_sonraki"] = int(now + 86400)
+            return False
+        f = "%Y%m%d%H%M%S"
+        try:
+            r = self.session.get(GDELT, timeout=60, params={
+                "query": QUERIES["genel"], "mode": "artlist", "format": "json", "maxrecords": 250, "sort": "hybridrel",
+                "STARTDATETIME": time.strftime(f, time.gmtime(week)), "ENDDATETIME": time.strftime(f, time.gmtime(week + WEEK - 1))})
+            r.raise_for_status()
+            rows, seen = [], set()
+            for a in r.json().get("articles") or []:
+                title = re.sub(r"\s+([,.:;!?%])", r"\1", " ".join(str(a.get("title", "")).split()))
+                day = str(a.get("seendate", ""))[:8]
+                if len(day) == 8 and day.isdigit() and title and title.lower() not in seen:
+                    seen.add(title.lower())
+                    rows.append([f"{day[:4]}-{day[4:6]}-{day[6:]}", title, str(a.get("domain", "")), round(newsmod.score_text(title), 3)])
+        except Exception as exc:  # noqa: BLE001
+            log.info("Geçmiş başlıklar alınamadı (%s): %s", time.strftime("%Y-%m-%d", time.gmtime(week)), str(exc)[:80])
+            n = self.state.get("baslik_deneme", 0)
+            self.state.update(baslik_deneme=n + 1, baslik_sonraki=int(now + min(1800, 60 * 2 ** min(n, 5))))
+            write_json(self.path("durum.json"), self.state)
+            return False
+        path = self.path("basliklar", f"{time.strftime('%Y', time.gmtime(week))}.csv")
+        new_file = not os.path.exists(path)
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "a", encoding="utf-8-sig" if new_file else "utf-8", newline="") as out:
+            w = csv.writer(out)
+            if new_file:
+                w.writerow(["gun", "baslik", "kaynak", "puan"])
+            w.writerows(sorted(rows))
+        self.state["haftalar"].append(week)
+        self.state.update(baslik_deneme=0, baslik_sonraki=int(now + self.pause))
+        write_json(self.path("durum.json"), self.state)
+        self._titles = None
+        return bool(rows)
+
+    def titles(self) -> list[tuple[str, str, float]]:
+        """Bütün başlıklar: geçmiş arşiv ve uygulamanın kendi topladıkları. (gün, başlık, puan)"""
+        if self._titles is None:
+            out = {}
+            folder = self.path("basliklar")
+            for n in sorted(os.listdir(folder)) if os.path.isdir(folder) else []:
+                for r in _rows(os.path.join(folder, n)):
+                    out[(r["gun"], r["baslik"])] = float(r["puan"])
+            for p in self._archives():
+                for r in _rows(p):
+                    out.setdefault((time.strftime("%Y-%m-%d", time.gmtime(int(r["yayin"]))), r["baslik"]), float(r["puan"]))
+            self._titles = [(d, t, x) for (d, t), x in sorted(out.items())]
+        return self._titles
+
+    def series(self) -> dict[str, dict[str, float]]:
+        """Yöntemlerin kullanacağı günlük haber bilgileri."""
+        out = {k: {d: v[k] for d, v in self.history.items() if k in v} for k, _, _ in SERIES}
+        out["korku"], out["fonlama"] = dict(self.fear), dict(self.funding)
+        days: dict[str, list[float]] = {}
+        for d, _, x in self.titles():
+            days.setdefault(d, []).append(x)
+        out["baslik_puani"] = {d: statistics.fmean(v) for d, v in days.items() if len(v) >= 3}
+        return {k: v for k, v in out.items() if len(v) >= 200}
+
     # --- filtreler -------------------------------------------------------------------
     def moods(self) -> dict[str, tuple[list[int], list[bool]]]:
         """haber: ton son 60 günün belirgin altındaysa alış yok. korku: aşırı korku (<20) ya da coşkuda (>80) alış yok.
@@ -212,34 +304,60 @@ class NewsData:
         return out
 
     def study(self, btc: list) -> list[dict]:
-        """Olay incelemesi: çok olumsuz / çok olumlu haber günlerinden sonraki 7 günde BTC (dolar bazında verilir)."""
+        """Olay incelemesi: belirli haber günlerinden sonraki 7 günde BTC (dolar bazında verilir), en belirgini başta.
+
+        Üst üste binen günler tek olay sayılır. t: normal günlerden farkın gürültüye oranı; 2'nin altı kanıt değildir.
+        """
         closes = {c[0] // DAY: c[1] for c in btc}
-        out = []
-        tone = [(d, v["genel_ton"]) for d, v in sorted(self.history.items()) if "genel_ton" in v]
-        groups: dict[str, list[float]] = {"çok olumsuz haber": [], "normal": [], "çok olumlu haber": []}
-        for i in range(60, len(tone)):
-            past = [x for _, x in tone[i - 60: i]]
-            sd = statistics.pstdev(past)
-            if not sd:
+        events: dict[str, list[str]] = {}
+        for name, _, _ in SERIES:
+            title = {"genel_ton": "Haber tonu", "genel_yogunluk": "Kripto haberi sayısı"}.get(name) or (
+                TOPICS[name[5:]][0] if name.startswith("konu_") else "")
+            pts = [(d, v[name]) for d, v in sorted(self.history.items()) if name in v]
+            if not title or len(pts) < 200:
                 continue
-            z = (tone[i][1] - statistics.fmean(past)) / sd
-            self._after(groups["çok olumsuz haber" if z < -1.5 else "çok olumlu haber" if z > 1.5 else "normal"],
-                        closes, tone[i][0])
-        fears: dict[str, list[float]] = {"aşırı korku (<20)": [], "aşırı coşku (>80)": []}
+            for i in range(60, len(pts)):
+                past = [x for _, x in pts[i - 60: i]]
+                sd = statistics.pstdev(past)
+                z = (pts[i][1] - statistics.fmean(past)) / sd if sd else 0.0
+                if z > 1.5:
+                    events.setdefault(f"{title}: {'çok olumlu' if name == 'genel_ton' else 'patlama'}", []).append(pts[i][0])
+                elif z < -1.5 and name == "genel_ton":
+                    events.setdefault(f"{title}: çok olumsuz", []).append(pts[i][0])
         for d, v in self.fear.items():
             if v < 20 or v > 80:
-                self._after(fears["aşırı korku (<20)" if v < 20 else "aşırı coşku (>80)"], closes, d)
-        for name, xs in {**groups, **fears}.items():
-            if len(xs) >= 10:
-                out.append({"durum": name, "gun": len(xs), "ort_7gun": round(statistics.fmean(xs), 2),
-                            "artan": round(sum(x > 0 for x in xs) / len(xs) * 100, 1)})
+                events.setdefault("Aşırı korku (<20)" if v < 20 else "Aşırı coşku (>80)", []).append(d)
+        out = [r for name, days in events.items() if (r := _effect(name, days, closes, 7))]
+        base = [(closes[k + 7] / closes[k] - 1) * 100 for k in list(closes)[::7] if k + 7 in closes and closes[k] > 0]
+        out.sort(key=lambda r: -abs(r["t"]))
+        if base and out:
+            out.append({"durum": "Bütün haftalar", "gun": len(base), "ort_7gun": round(statistics.fmean(base), 2),
+                        "artan": round(sum(x > 0 for x in base) / len(base) * 100, 1), "t": 0.0})
         return out
 
-    @staticmethod
-    def _after(bag: list[float], closes: dict[int, float], day: str) -> None:
-        k = _usable(day) // DAY
-        if k in closes and k + 7 in closes:
-            bag.append((closes[k + 7] / closes[k] - 1) * 100)
+    def words(self, btc: list, least: int = 25) -> dict:
+        """Başlıklardaki kelimelerden sonra BTC ne yaptı? Yalnızca yeterince sık geçen kelimeler."""
+        closes = {c[0] // DAY: c[1] for c in btc}
+        days: dict[str, dict[str, int]] = {}
+        total: dict[str, int] = {}
+        for d, title, _ in self.titles():
+            total[d] = total.get(d, 0) + 1
+            for w in set(re.findall(r"[a-zçğıöşü]{3,}", title.lower())) - STOP:
+                bag = days.setdefault(w, {})
+                bag[d] = bag.get(d, 0) + 1
+        out = []
+        for w, bag in days.items():
+            if len(bag) >= least:
+                r = _effect(w, [d for d in bag if bag[d] >= 2 or total[d] < 20], closes, 7, least)
+                if r:
+                    out.append(r)
+        out.sort(key=lambda r: r["ort_7gun"])
+        # çok kelime arasında birkaçı şansla öne çıkar: sınır kelime sayısıyla yükselir
+        bar = statistics.NormalDist().inv_cdf(1 - 0.05 / 2 / max(len(out), 1))
+        sure = [r for r in out if abs(r["t"]) >= bar]
+        strong = sorted(out, key=lambda r: -abs(r["t"]))[:12]
+        return {"baslik": sum(total.values()), "gun": len(total), "kelime": len(out), "kesin": len(sure), "sinir": round(bar, 1),
+                "liste": sorted(strong, key=lambda r: -r["ort_7gun"])}
 
     # --- güncel haberler ---------------------------------------------------------------
     def collect(self, symbols: list[str]) -> list[dict]:
@@ -261,6 +379,7 @@ class NewsData:
             os.makedirs(self.dir, exist_ok=True)
             with open(path, "a", encoding="utf-8-sig" if new_file else "utf-8", newline="") as f:
                 f.write(buf.getvalue())
+            self._titles = None
         self.errors = errors
         return self.recent(now)
 
@@ -297,13 +416,33 @@ class NewsData:
         n = sum(sum(1 for _ in _rows(p)) for p in self._archives())
         days = sorted(self.history)
         return {"gecmis_gun": len(days), "ilk": days[0] if days else "", "son": days[-1] if days else "",
-                "korku_gun": len(self.fear), "fonlama_gun": len(self.funding), "arsiv": n, "hata": self.state.get("hata", ""),
+                "korku_gun": len(self.fear), "fonlama_gun": len(self.funding), "arsiv": n, "gecmis_baslik": len(self.titles()),
+                "gecmis_hafta": len(self.state.get("haftalar", [])),
+                "gecmis_hedef": max(1, int((time.time() - 2 * 86400 - FIRST_WEEK) // WEEK)),
+                "hata": self.state.get("hata", ""),
                 "tekrar": int(self.state.get("sonraki", 0))}
 
 
 def _rows(path: str):
     with open(path, encoding="utf-8-sig", newline="") as f:
         yield from csv.DictReader(f)
+
+
+def _effect(name: str, days: list[str], closes: dict[int, float], ahead: int, least: int = 10) -> dict | None:
+    """Olay günlerinden `ahead` gün sonrası ile bütün günlerin ortalaması arasındaki fark."""
+    after, last = [], -10**9
+    for d in sorted(days):
+        k = _usable(d) // DAY
+        if k - last >= ahead and k in closes and k + ahead in closes:
+            after.append((closes[k + ahead] / closes[k] - 1) * 100)
+            last = k
+    if len(after) < least:
+        return None
+    every = [(closes[k + ahead] / closes[k] - 1) * 100 for k in list(closes)[::ahead] if k + ahead in closes]
+    sd = statistics.pstdev(after) / len(after) ** 0.5
+    return {"durum": name, "gun": len(after), "ort_7gun": round(statistics.fmean(after), 2),
+            "artan": round(sum(x > 0 for x in after) / len(after) * 100, 1),
+            "t": round((statistics.fmean(after) - statistics.fmean(every)) / sd, 1) if sd else 0.0}
 
 
 def _usable(day: str) -> int:
