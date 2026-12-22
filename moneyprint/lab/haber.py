@@ -32,7 +32,7 @@ DAY = 86_400_000
 GDELT = "https://api.gdeltproject.org/api/v2/doc/doc"
 FNG = "https://api.alternative.me/fng/"
 FIRST_YEAR = 2020
-PAUSE = 6.0  # GDELT en fazla 5 saniyede bir istek istiyor
+PAUSE = 20.0  # GDELT en fazla 5 saniyede bir istek istiyor
 QUERIES = {
     "genel": "(bitcoin OR cryptocurrency OR ethereum) sourcelang:english",
     "olumsuz": "(bitcoin OR cryptocurrency) (hack OR ban OR lawsuit OR fraud OR bankruptcy) sourcelang:english",
@@ -60,7 +60,7 @@ class NewsData:
         self.dir = os.path.join(folder, "veri_seti_1.4", "haber")
         self.session = session or requests
         self.pause = pause
-        self.state = read_json(os.path.join(self.dir, "durum.json"), {"tamam": [], "son": 0, "hata": ""})
+        self.state = read_json(os.path.join(self.dir, "durum.json"), {"son": 0, "hata": ""})
         self.history = self._read("ton_gecmisi.csv")
         self.fear = {k: v["endeks"] for k, v in self._read("korku_endeksi.csv").items() if "endeks" in v}
 
@@ -75,53 +75,54 @@ class NewsData:
             return {}
 
     # --- geçmiş ----------------------------------------------------------------------
-    def sync_history(self, stop=lambda: False, progress=None) -> bool:
-        """Eksik yılları indirir. İçinde bulunulan yıl her gün yenilenir. True: hepsi tamam."""
-        year = time.gmtime().tm_year
-        jobs = [(n, q, m, y) for y in range(FIRST_YEAR, year + 1) for n, q, m in SERIES
-                if f"{n}-{y}" not in self.state["tamam"]]
-        ok, streak = True, 0
-        try:
-            self._sync_fear()
-        except Exception as exc:  # noqa: BLE001
-            ok = False
-            log.warning("Korku endeksi geçmişi alınamadı: %s", exc)
-        for i, (name, q, mode, y) in enumerate(jobs):
-            if stop():
-                return False
+    def sync_history(self, now: float | None = None) -> bool:
+        """Sıradaki TEK isteği yapar ve hemen döner; öğrenme beklemez. True: bütün seriler güncel, yeni veri var.
+
+        GDELT bütün dönemi tek yanıtta günlük olarak veriyor, bu yüzden toplam üç istek yeter. Kaynak sınır koyarsa
+        (429) ara her seferinde ikiye katlanır (1 dakikadan en çok 1 saate) ve kalınan yerden sürer.
+        """
+        now = now or time.time()
+        if now < self.state.get("sonraki", 0) or now - self.state["son"] < DAY / 1000:
+            return False
+        if now - self.state.get("korku_ts", 0) > DAY / 1000:
             try:
-                rows = self._timeline(QUERIES[q], mode, y)
+                self._sync_fear()
+                self.state["korku_ts"] = now
+            except Exception as exc:  # noqa: BLE001 - tonu engellemesin, sonraki turda yeniden denenir
+                log.warning("Korku endeksi geçmişi alınamadı: %s", exc)
+        done = self.state.setdefault("alinan", {})
+        todo = [x for x in SERIES if now - done.get(x[0], 0) > DAY / 1000]
+        if todo:
+            name, q, mode = todo[0]
+            try:
+                rows = self._timeline(QUERIES[q], mode, self._start(name, now), now)
                 if not rows:
                     raise ValueError("boş yanıt")
                 for d, v in rows.items():
                     self.history.setdefault(d, {})[name] = round(v, 4)
-                if y < year:
-                    self.state["tamam"].append(f"{name}-{y}")
-                self._save_history()
-                self.state["hata"], streak = "", 0
+                done[name] = now
+                self.state.update(hata="", deneme=0, sonraki=now + self.pause)
             except Exception as exc:  # noqa: BLE001 - kaynak kapalıysa öğrenme habersiz sürer
-                ok = False
-                self.state["hata"] = f"{name} {y}: {exc}"
-                log.warning("Haber geçmişi alınamadı (%s %s): %s", name, y, exc)
-                streak += 1
-                if streak >= 3:  # kaynak kapalı: öğrenmeyi bekletme, birkaç saat sonra yeniden dene
-                    break
-            if progress:
-                progress(i + 1, len(jobs))
-            if i < len(jobs) - 1:
-                for _ in range(max(1, int(self.pause))):
-                    if stop():
-                        return False
-                    time.sleep(min(self.pause, 1.0))
-        if ok:
-            self.state["son"] = int(time.time())
-        write_json(self.path("durum.json"), self.state)
-        return ok
+                log.warning("Haber geçmişi alınamadı (%s): %s", name, exc)
+                n = self.state.get("deneme", 0)
+                busy = getattr(getattr(exc, "response", None), "status_code", 0) == 429
+                self.state.update(hata="yoğun" if busy else "ulaşılamadı", deneme=n + 1,
+                                  sonraki=now + min(3600, 60 * 2 ** min(n, 6)))
+        finished = len(todo) <= 1 and not self.state["hata"] and self.state.get("korku_ts", 0) > 0
+        if finished:
+            self.state["son"] = int(now)
+        self._save_history()
+        return finished
 
-    def _timeline(self, query: str, mode: str, y: int) -> dict[str, float]:
-        end = min(time.strftime("%Y%m%d%H%M%S", time.gmtime()), f"{y}1231235959")
+    def _start(self, name: str, now: float) -> str:
+        """İlk seferde bütün geçmiş, sonra yalnızca son 60 gün."""
+        full = sum(name in v for v in self.history.values()) > 1000
+        return time.strftime("%Y%m%d000000", time.gmtime(now - 60 * 86400)) if full else f"{FIRST_YEAR}0101000000"
+
+    def _timeline(self, query: str, mode: str, start: str, now: float) -> dict[str, float]:
         r = self.session.get(GDELT, timeout=60, params={
-            "query": query, "mode": mode, "format": "json", "STARTDATETIME": f"{y}0101000000", "ENDDATETIME": end})
+            "query": query, "mode": mode, "format": "json", "STARTDATETIME": start,
+            "ENDDATETIME": time.strftime("%Y%m%d%H%M%S", time.gmtime(now))})
         r.raise_for_status()
         return parse_timeline(r.json())
 
@@ -243,7 +244,8 @@ class NewsData:
         n = sum(sum(1 for _ in _rows(p)) for p in self._archives())
         days = sorted(self.history)
         return {"gecmis_gun": len(days), "ilk": days[0] if days else "", "son": days[-1] if days else "",
-                "korku_gun": len(self.fear), "arsiv": n, "hata": self.state.get("hata", "")}
+                "korku_gun": len(self.fear), "arsiv": n, "hata": self.state.get("hata", ""),
+                "tekrar": int(self.state.get("sonraki", 0))}
 
 
 def _rows(path: str):

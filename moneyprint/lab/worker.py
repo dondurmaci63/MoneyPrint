@@ -123,7 +123,7 @@ class Lab:
         self.pool: cf.ProcessPoolExecutor | None = None
         self.pool_size = 0
         self.busy = {"is": "başlıyor", "yuzde": None}
-        self.last = {"canli": 0.0, "haber": 0.0, "ekran": 0.0, "veri_dene": 0.0, "gecmis": 0.0, "disa": 0.0}
+        self.last = {"canli": 0.0, "haber": 0.0, "ekran": 0.0, "veri_dene": 0.0, "disa": 0.0}
         self._exported = -1
         self.extra = read_json(self._p("ekstra.json"), {"gun": "", "hafta": ""})
         self.live_error = ""
@@ -175,15 +175,13 @@ class Lab:
             self.reload()
 
     def sync_news_history(self) -> None:
-        """Yıllık haber geçmişi; kaynak kapalıysa 6 saatte bir yeniden dener, öğrenme beklemez."""
-        now = time.time()
-        if now - self.news.state["son"] > DATA_EVERY and now - self.last["gecmis"] > 6 * 3600:
-            self.last["gecmis"] = now
-            before = set(self.news.moods())
-            self.news.sync_history(self.stopping, lambda i, n: self.status(f"Haber geçmişi iniyor ({i}/{n})", i / n * 100))
-            self._news_summary = self.news.summary()
-            if not self.stopping() and (set(self.news.moods()) != before or before):
-                self.reload()
+        """Haber geçmişini adım adım indirir; her çağrıda en çok bir istek, öğrenme beklemez."""
+        ready = self.news.sync_history()
+        self._news_summary = self.news.summary()
+        if ready:
+            self.m.refresh_moods(self.news.moods())
+            self._lessons = None
+            self.close_pool()  # yardımcı süreçler yeni haber filtresini diskten yeniden okur
 
     def reload(self) -> None:
         self.status("Veri belleğe yükleniyor", None, True)

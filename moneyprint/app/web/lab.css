@@ -57,3 +57,4 @@ span.chip { cursor: default; }
 @media (max-width: 1150px) { .bot-cols, .effects, .grid-2.even { grid-template-columns: 1fr; } .steps li span { display: none; } }
 /* 1.4: gerçek bot kontrolleri görünmez (app.js sınıfları değiştirse bile) */
 #toggleBtn, #statusDot, #modeBadge, #marketBadge, #warnBox, #botNav { display: none !important; }
+#newsErr:not(:empty) { margin-top: 12px; }

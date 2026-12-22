@@ -52,7 +52,7 @@ function renderLeague(e) {
   $("#nowText").textContent = lab.acik ? w : "Öğrenme kapalı. Sağ üstteki anahtardan açabilirsin.";
   $("#nowEta").textContent = lab.acik && step === 1 && s.kalan_sn ? `sınava yaklaşık ${s.kalan_sn > 5400 ? nf(s.kalan_sn / 3600, 1) + " saat" : Math.max(1, Math.round(s.kalan_sn / 60)) + " dk"}` : step === 3 && s.sinava_gun ? `yeni sınava ${nf(s.sinava_gun, 0)} gün` : "";
   $("#nowBar").style.width = `${e.is.yuzde ?? 0}%`;
-  $("#liveErr").textContent = e.canli.hata ? `Canlı fiyat alınamıyor, yeniden denenecek (${e.canli.hata})` : "";
+  $("#liveErr").textContent = e.canli.hata ? "Canlı fiyat alınamıyor. İnternet bağlantını kontrol et, uygulama kendiliğinden yeniden deneyecek." : "";
 
   $("#kTrials").textContent = nf(s.deneme, 0);
   $("#kTrialsSub").textContent = s.sn_deneme ? `ayar başına ${nf(s.sn_deneme, 1)} sn` : "";
@@ -207,7 +207,8 @@ function renderData(e) {
   const v = e.veri, h = e.haber;
   $("#dataBox").innerHTML = box("coin", nf(v.coin, 0)) + box("saatlik mum", nf(v.mum, 0)) + box("tamlık", `%${nf(v.tamlik, 2)}`) + box("listeden kalkan coin", nf(v.listeden_kalkan, 0)) + box("eksik saat", nf(v.eksik_saat, 0)) + box("ani sıçrama", nf(v.ani_sicrama, 0)) + box("başlangıç", v.ilk ? date(Date.parse(v.ilk)) : "—") + box("son gün", v.son ? date(Date.parse(v.son)) : "—") + box("bozuk mum", nf(v.bozuk, 0));
   $("#newsBox").innerHTML = box("gün haber tonu", nf(h.gecmis_gun, 0)) + box("gün korku endeksi", nf(h.korku_gun, 0)) + box("arşivlenen haber", nf(h.arsiv, 0)) + (h.ilk ? box("haber başlangıcı", date(Date.parse(h.ilk))) + box("haber son gün", date(Date.parse(h.son))) : "");
-  $("#newsErr").textContent = h.hata ? `Haber geçmişi alınamadı, daha sonra yeniden denenecek (${h.hata})` : "";
+  const wait = Math.max(1, Math.ceil(((h.tekrar || 0) - Date.now() / 1000) / 60));
+  $("#newsErr").textContent = h.hata ? `Haber tonu kaynağı (GDELT) şu an ${h.hata === "yoğun" ? "yoğun" : "yanıt vermiyor"}. Yaklaşık ${wait} dakika sonra kendiliğinden yeniden denenecek, öğrenme bu sırada sürüyor.` : h.gecmis_gun ? "" : "Haber tonu geçmişi birazdan inecek.";
   $("#reportList").innerHTML = e.raporlar.map((r) => `<span class="chip">${esc(r.replace("haftalik/", "Haftalık ").replace("gunluk/", "Günlük ").replace(".md", ""))}</span>`).join("") || `<span class="muted">İlk rapor lig başlayınca yazılır.</span>`;
   $("#labNews").innerHTML = (h.liste || []).slice(0, 15).map((n) => `<div class="li"><div class="li-main"><div class="li-title">${safeUrl(n.url) ? `<a href="${esc(safeUrl(n.url))}" target="_blank" rel="noopener">${esc(n.title)}</a>` : esc(n.title)}</div><div class="li-sub">${esc(n.source)}, ${ago(n.published)}</div></div><span class="senti ${n.score > 0.1 ? "p" : n.score < -0.1 ? "n" : "z"}">${n.score > 0.1 ? "olumlu" : n.score < -0.1 ? "olumsuz" : "nötr"}</span></div>`).join("") || `<div class="empty">Haberler toplanıyor.</div>`;
   $("#retired").innerHTML = e.lig.dusenler.length ? `<table class="table"><thead><tr><th>Bot</th><th>Neden</th><th>Son getiri</th><th>Süre</th></tr></thead><tbody>${e.lig.dusenler.map((b) => `<tr><td><b>${esc(b.ad)}</b></td><td class="muted">${esc(b.neden)}</td><td>${b.son ? signed(b.son.getiri) : "—"}</td><td>${b.son ? dayText(b.son.gun) : "—"}</td></tr>`).join("")}</tbody></table>` : `<div class="empty">Henüz ayrılan yok.</div>`;

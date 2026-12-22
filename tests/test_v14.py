@@ -306,26 +306,55 @@ class FakeNews:
         if "alternative" in url:
             data = {"data": [{"timestamp": str(d // 1000), "value": str(10 + i % 80)} for i, d in enumerate(days)]}
         else:
-            y = params["STARTDATETIME"][:4]
             data = {"timeline": [{"data": [{"date": time.strftime("%Y%m%dT000000Z", time.gmtime(d / 1000)), "value": i % 7 - 3}
-                                           for i, d in enumerate(days) if time.strftime("%Y", time.gmtime(d / 1000)) == y]
-                                  or [{"date": f"{y}0101T000000Z", "value": 0}]}]}
+                                           for i, d in enumerate(days)]}]}
         return type("R", (), {"raise_for_status": lambda s: None, "json": lambda s: data})()
 
 
 def test_news_history_builds_filters_without_lookahead(tmp_path):
-    n = NewsData(str(tmp_path), FakeNews(), pause=0)
-    assert n.sync_history()
-    again = NewsData(str(tmp_path), FakeNews(), pause=0)
+    s, t = FakeNews(), 1_800_000_000
+    n = NewsData(str(tmp_path), s)
+    assert [n.sync_history(t), n.sync_history(t + 1), n.sync_history(t + 30), n.sync_history(t + 60)] == [
+        False, False, False, True]
+    assert s.calls == 4  # korku endeksi + üç seri; aralık dolmadan istek yok
+    assert not n.sync_history(t + 3600) and s.calls == 4  # bir gün boyunca yeniden istenmez
+    again = NewsData(str(tmp_path), FakeNews())
     assert len(again.history) >= 700 and set(again.moods()) == {"haber", "korku"}
     assert _usable("2021-01-01") == turnuva._ts(2021, 1, 3) - 1  # gün bitmeden kullanılamaz
     assert again.study([(turnuva._ts(2020, 1) + i * DAY, 100 + i) for i in range(700)])
 
 
-def test_news_source_down_gives_up_quickly(tmp_path):
-    s = FakeNews(fail=True)
-    n = NewsData(str(tmp_path), s, pause=0)
-    assert not n.sync_history() and s.calls <= 4 and n.state["son"] == 0 and n.summary()["hata"]
+def test_news_rate_limit_backs_off_and_resumes(tmp_path):
+    import requests
+
+    class Busy(FakeNews):
+        busy = True
+
+        def get(self, url, **k):
+            if self.busy and "gdelt" in url:
+                self.calls += 1
+                r = requests.Response()
+                r.status_code = 429
+                return r
+            return super().get(url, **k)
+    s, t = Busy(), 1_800_000_000
+    n = NewsData(str(tmp_path), s)
+    waits = []
+    for _ in range(9):
+        assert not n.sync_history(t)
+        waits.append(n.state["sonraki"] - t)
+        t = n.state["sonraki"]
+    assert waits[:3] == [60, 120, 240] and max(waits) == 3600
+    assert n.summary()["hata"] == "yoğun"  # ekrana ham hata ya da adres çıkmaz
+    s.busy = False
+    n = NewsData(str(tmp_path), s)  # kapat-aç sonrası da sürer
+    done = [n.sync_history(t + i * 30) for i in range(3)]
+    assert done == [False, False, True] and not n.summary()["hata"]
+
+
+def test_news_source_down_does_not_block(tmp_path):
+    n = NewsData(str(tmp_path), FakeNews(fail=True))
+    assert not n.sync_history() and n.state["son"] == 0 and n.summary()["hata"] == "ulaşılamadı"
 
 
 def test_timeline_parser_ignores_junk():
@@ -347,7 +376,7 @@ def test_lab_loop_writes_screen_and_reports(tmp_path, monkeypatch):
     now_day = int(time.time() * 1000) // DAY * DAY
     days = (now_day - T0) // DAY
     mk = market(days)
-    lab = worker.Lab(str(tmp_path), client=None, news=NewsData(str(tmp_path), FakeNews(), pause=0))
+    lab = worker.Lab(str(tmp_path), client=None, news=NewsData(str(tmp_path), FakeNews()))
     monkeypatch.setattr(worker.Lab, "sync", lambda s: None)
     monkeypatch.setattr(worker.Lab, "news_tick", lambda s: None)
     monkeypatch.setattr(worker.Lab, "sync_news_history", lambda s: None)
