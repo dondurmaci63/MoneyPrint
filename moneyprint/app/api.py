@@ -61,7 +61,8 @@ class Api:
         self._folder = folder or default_data_folder()
         self._service = Service(self._folder)
         self._quitting = False
-        self._window = None  # pywebview penceresi (main.py atar)
+        self._window = None  # ana pencere (main.py atar)
+        self._mini = None  # kapatınca kalan küçük pencere
         self._update_progress = {"active": False, "done": 0, "total": 0, "error": ""}
 
     @_safe
@@ -129,7 +130,9 @@ class Api:
     @_safe
     def open_folder(self, sub=""):
         # yalnızca bilinen alt klasör: arayüzden gelen yol doğrudan açılmaz
-        path = os.path.join(self._folder, "reports") if sub == "reports" else self._folder
+        path = {"reports": self._service.lab.dir, "data": os.path.join(self._folder, "veri_seti_1.4")}.get(
+            sub, self._folder)
+        path = path if os.path.isdir(path) else self._folder
         if hasattr(os, "startfile"):
             os.startfile(path)  # noqa: S606 - Windows gezgini
         return self._folder
@@ -154,15 +157,64 @@ class Api:
     def run_history_test(self, start_year=None):
         return self._service.run_history_test_async(int(start_year) if start_year else None)
 
+    # --- öğrenme modu ---
     @_safe
-    def set_learning(self, on):
-        return self._service.set_learning(bool(on))
+    def lab(self):
+        return self._service.lab.screen()
+
+    @_safe
+    def lab_mini(self):
+        return self._service.lab.mini()
+
+    @_safe
+    def lab_on(self, on):
+        return self._service.lab.set_on(bool(on))
+
+    @_safe
+    def lab_power(self, power):
+        return self._service.lab.set_power(str(power))
+
+    @_safe
+    def set_autostart(self, on):
+        return self._service.save_settings({"autostart": bool(on)})["settings"]["autostart"]
+
+    # --- pencere ---
+    def _background(self) -> bool:
+        """Ana pencere kapatılınca küçük pencerede sürecek bir iş var mı?"""
+        return self._service.lab.on or self._service.running
+
+    @_safe
+    def to_mini(self):
+        self._show(mini=True)
+        return True
+
+    @_safe
+    def to_main(self):
+        self._show(mini=False)
+        return True
+
+    def _show(self, mini: bool) -> None:
+        # ayrı iş parçacığında: arayüz iş parçacığında çağrılırsa pencere kilitlenir
+        def run():
+            first, second = (self._mini, self._window) if mini else (self._window, self._mini)
+            if first:
+                first.show()
+            if second:
+                second.hide()
+            if not mini and self._window:
+                self._window.restore()
+        threading.Thread(target=run, name="moneyprint-window", daemon=True).start()
 
     @_safe
     def quit(self):
-        """Uygulamadan tamamen çıkar (öğrenme modu açıkken pencere kapatmak yalnızca simge durumuna alır)."""
+        """Uygulamadan tamamen çıkar (ana pencereyi kapatmak yalnızca küçük pencereye geçirir)."""
         self._quitting = True
-        threading.Thread(target=self._window.destroy, daemon=True).start()
+
+        def run():
+            for w in (self._mini, self._window):
+                if w:
+                    w.destroy()
+        threading.Thread(target=run, daemon=True).start()
         return True
 
     @_safe

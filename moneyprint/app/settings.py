@@ -90,7 +90,6 @@ DEFAULTS: dict[str, Any] = {
         "telegram_channels": [],
     },
     "notify": {"telegram": False, "daily_summary": True},
-    "learning_mode": False,  # arkada sürekli sahte işlemle öğren
     "autostart": False,  # Windows açılışında uygulamayı aç
     "autorun": False,  # uygulama açılınca botu kendiliğinden başlat
     "ui": {"theme": "dark"},

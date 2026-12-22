@@ -1,0 +1,59 @@
+/* 1.4 öğrenme ekranı */
+.seg-sm { margin: 0; padding: 3px; }
+.seg-sm button { padding: 5px 12px; font-size: 12px; }
+.top-right { gap: 14px; }
+.now { padding-bottom: 14px; }
+.steps { list-style: none; display: flex; gap: 8px; padding: 0; margin: 0 0 14px; }
+.steps li { flex: 1; display: flex; gap: 10px; align-items: center; padding: 9px 12px; border-radius: 10px; background: var(--panel-2); color: var(--muted); min-width: 0; }
+.steps li b { display: block; color: var(--text); font-size: 13px; }
+.steps li span { font-size: 11px; display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.steps li > div { min-width: 0; }
+.steps .n { flex: none; width: 24px; height: 24px; border-radius: 50%; display: grid; place-items: center; background: #0a1122; font-size: 12px; font-weight: 700; font-style: normal; }
+.steps li.now-step { box-shadow: inset 0 0 0 1px var(--gold); }
+.steps li.now-step .n { background: var(--gold); color: #2a1a00; }
+.steps li.ok .n { background: rgba(34,197,94,.2); color: var(--green); }
+.now-line { display: flex; justify-content: space-between; gap: 12px; margin-bottom: 8px; }
+.league tbody tr[data-no] { cursor: pointer; }
+.league tbody tr[data-no]:hover td, .league tr.sel td { background: var(--panel-2); }
+.league tr.ref td { color: var(--muted); }
+.league canvas { width: 110px; height: 26px; }
+.league td { white-space: nowrap; }
+.st { font-size: 11px; font-weight: 700; padding: 3px 9px; border-radius: 999px; background: var(--panel-2); color: var(--muted); white-space: nowrap; }
+.st.win { background: rgba(246,177,58,.18); color: var(--gold-2); }
+.st.lead { background: rgba(34,197,94,.15); color: var(--green); }
+.st.try { background: rgba(96,165,250,.14); color: var(--blue); }
+.bot-cols { display: grid; grid-template-columns: 1.2fr 1fr 1fr; gap: 22px; }
+.bot-cols h4 { margin: 0 0 8px; font-size: 12px; color: var(--muted); font-weight: 600; }
+.kv { display: grid; grid-template-columns: 1fr auto; gap: 5px 12px; font-size: 13px; }
+.kv span:nth-child(odd) { color: var(--muted); }
+.kv span:nth-child(even) { text-align: right; }
+.cond { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; font-size: 13px; }
+.chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.chip { border: 1px solid var(--line); background: var(--panel-2); color: var(--muted); padding: 5px 12px; border-radius: 999px; font-size: 13px; cursor: pointer; }
+.chip.on { color: var(--text); border-color: var(--gold); }
+span.chip { cursor: default; }
+.legend { display: flex; flex-wrap: wrap; gap: 16px; margin: 14px 0 6px; font-size: 13px; min-height: 18px; }
+.legend i { display: inline-block; width: 16px; height: 3px; border-radius: 2px; margin-right: 7px; vertical-align: middle; }
+.chart-wrap { position: relative; }
+#cmpChart { height: 280px; }
+.tip { position: absolute; top: 8px; pointer-events: none; background: #0a1122; border: 1px solid var(--line); border-radius: 10px; padding: 8px 11px; font-size: 12px; white-space: nowrap; }
+.scroll { overflow-x: auto; }
+#cmpGrid td.diff { color: var(--gold-2); }
+#cmpGrid td:first-child, #cmpGrid th:first-child { color: var(--muted); }
+.effects { display: grid; grid-template-columns: repeat(2, 1fr); gap: 18px 30px; }
+.effect h4 { margin: 0 0 6px; font-size: 13px; display: flex; justify-content: space-between; }
+.effect h4 span { color: var(--muted); font-weight: 400; font-size: 12px; }
+.ev { display: grid; grid-template-columns: 150px 1fr 46px; gap: 10px; align-items: center; font-size: 12px; padding: 2px 0; }
+.ev > span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); }
+.dot-track { position: relative; height: 2px; background: var(--panel-2); margin: 0 6px; }
+.dot-track i { position: absolute; top: -4px; width: 10px; height: 10px; margin-left: -5px; border-radius: 50%; background: #3987e5; }
+.ev b { text-align: right; font-weight: 600; font-variant-numeric: tabular-nums; }
+.grid-2.even { grid-template-columns: 1fr 1fr; }
+.tests { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+.tests div { background: var(--panel-2); border-radius: 10px; padding: 10px 12px; font-size: 13px; color: var(--muted); }
+.tests b { display: block; color: var(--text); }
+.yes { color: var(--green); font-weight: 700; } .no { color: var(--muted); }
+.check-row { display: flex; align-items: center; gap: 8px; margin-top: 12px; }
+@media (max-width: 1150px) { .bot-cols, .effects, .grid-2.even { grid-template-columns: 1fr; } .steps li span { display: none; } }
+/* 1.4: gerçek bot kontrolleri görünmez (app.js sınıfları değiştirse bile) */
+#toggleBtn, #statusDot, #modeBadge, #marketBadge, #warnBox, #botNav { display: none !important; }

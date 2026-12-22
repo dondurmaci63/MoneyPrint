@@ -2,49 +2,44 @@
 
 # MoneyPrint 🖨️💸
 
-Binance TR için risk yönetimli, otomatik kripto al-sat uygulaması. Önce **paper trading** (sahte para) ile denenir, sonuçlar iyiyse küçük bütçeyle canlıya geçilir.
+Kripto alım satım ayarlarını **sahte parayla** yarıştırıp hangisinin gerçekten işe yaradığını bulan Windows uygulaması. 1.4 yalnızca öğrenme modudur: hesap, API anahtarı ya da para istemez, gerçek işlem yapmaz.
 
 ## Kurulum (Windows)
 
-1. [Releases](https://github.com/dondurmaci63/MoneyPrint/releases/latest) sayfasından `MoneyPrint-Setup.exe`'yi indir ve çift tıkla. Yönetici izni gerekmez; masaüstüne kısayol koyar ve uygulamayı açar.
-2. Sağ üstteki **▶ Başlat**'a bas. Varsayılan ayarlar 5 yıllık testten seçildi, değiştirmen gerekmez.
-3. Sonraki sürümlerde sol altta **Tek tıkla güncelle** çıkar: indirir, doğrular (SHA-256), sessizce kurar ve uygulamayı yeniden açar.
+1. [Releases](https://github.com/dondurmaci63/MoneyPrint/releases/latest) sayfasından `MoneyPrint-Setup.exe`'yi indir ve çift tıkla. Yönetici izni gerekmez.
+2. Uygulama açılınca veri setini kendisi indirir ve öğrenmeye başlar. Hız sağ üstten seçilir: hafif, normal, tam güç.
+3. Pencereyi kapatınca sağ altta küçük bir pencere kalır ve öğrenme sürer. Tamamen çıkmak için **Tamamen kapat**.
+4. Yeni sürüm çıkınca sol altta **Tek tıkla güncelle** görünür: indirir, doğrular (SHA-256), kurar ve yeniden açar.
 
-> 1.0'daki tek dosya `MoneyPrint.exe` bazı bilgisayarlarda "Failed to load Python DLL" hatası verdi. 1.2'den itibaren uygulama klasör halinde kurulur, bu hata oluşmaz.
+## Nasıl öğreniyor?
 
-- **Panel:** toplam değer, kâr/zarar, portföy grafiği, fiyatlar, haber havası, açık pozisyonlar, Korku & Açgözlülük.
-- **Geçmiş test:** Binance'in resmi arşivinden (data.binance.vision) son 5 yılın saatlik verisini veri klasörüne indirir (`veri_seti/`) ve mevcut ayarlarla sanal işlem yapar; "al ve tut" ile karşılaştırır.
-- **Haberler:** internet (RSS), YouTube ve herkese açık Telegram kanallarından toplanır, olumlu/olumsuz puanlanır.
-- **Akıllı ayar:** biriken veriyle 4 stratejiyi (rejim takibi, trend, dipten dönüş, kırılım) dener; yeni ayar ancak görmediği dönemlerin çoğunda da daha iyiyse benimsenir.
-- **Veri klasörü:** fiyatlar, veri seti, haberler, işlemler, raporlar ve ayarlar seçtiğin klasörde. Varsayılan: Masaüstü\binance.
+1. **Eleme:** her sezon 2.000 farklı ayar 2021-07 ile 2025-04 arasında oynatılır.
+2. **Sınav:** en iyi 50 ayar 6 testten geçer: hiç görmediği dönem, hiç görmediği coinler, çift masraf, zar atan botlar, komşu ayarlar ve şans testi.
+3. **Canlı lig:** sınavın en iyileri güncel fiyatlarda 10.000 sahte TL ile yarışır. Yanlarında iki zar atan bot, "BTC al-bekle", "10 coinlik sepet" ve "USDT'de bekle" kıyasları vardır. 60 günün sonunda sepetin ve zar atanların gerisinde kalan düşer, sonuçları raporda kalır.
+4. **Kazanan:** 6 testin hepsi, en az 90 gün, en az 30 kapanmış işlem ve bütün kıyasların önünde olmak gerekir. Koşullar bilerek sıkıdır.
 
-Binance TR'de yalnızca TL pariteleri var (BTC_TRY, ETH_TRY ...). Varsayılan: BTC, ETH, SOL, XRP, AVAX, BNB.
+Ayarlar ekranı öğrenmeyi etkilemez. Başarı dolar bazında ölçülür, TL'nin değer kaybı kazanç gibi görünmez.
 
-## Geçmiş veri testi (1.3)
+## Veri
 
-6 TL paritesi, Binance arşivi, komisyon %0.1 + kayma %0.05, 2022-06 → 2026-11, kârın tamamı yeniden yatırılır:
+- 117 TRY paritesi, 2020-10'dan bugüne saatlik mumlar. Sonradan listeden kalkanlar da vardır, coin listesi her çeyrekte yalnızca o gün bilinen hacimle kurulur.
+- Haberler: 2020'den bugüne günlük haber tonu, korku ve açgözlülük endeksi, güncel haber arşivi. Bir günün haberi en erken ertesi gün kullanılır.
+- Kaynaklar: [Binance arşivi](https://data.binance.vision), Binance TR, [GDELT Project](https://www.gdeltproject.org), [Alternative.me](https://alternative.me/crypto/fear-and-greed-index/), haber siteleri. Veri her kullanıcının bilgisayarına kaynağından iner, bu depoda paylaşılmaz.
 
-| | Getiri (TL) | En büyük düşüş |
-|---|---|---|
-| 1.2 rejim takibi (EMA 50/100/150/200) | +345% | 42% |
-| **1.3 rejim takibi (EMA 20/30/50/100, boş para USDT'de)** | **+679%** | **31%** |
-| Al ve tut (eşit ağırlık) | +522% | 59% |
-| Sadece USDT tut | +202% | - |
+Her şey seçtiğin klasördedir (varsayılan Masaüstü\binance): `veri_seti_1.4/` ve `reports/ogrenme_1.4/`. Rapor klasöründeki `OKUBENI.md` dosyaları anlatır. Hiçbir rapor bir yere gönderilmez.
 
-Bu sayıları okurken:
+## İlk tam deneme (2.000 ayar)
 
-- Getirinin büyük kısmı TL'nin değer kaybından geliyor. USDT bu dönemde TL karşısında yaklaşık üçe katlandı.
-- Dönemin ilk yarısında bot al-tutun gerisinde kaldı, farkı ikinci yarıdaki düşüşlerde yarattı.
-- Ayarlar aynı veride 25'ten fazla deneme arasından seçildi, bu yüzden gelecekteki sonuç büyük ihtimalle daha düşük olur.
-- İşlemlerin yalnızca yaklaşık %30'u kârla kapanıyor. Kazanç az sayıdaki büyük trendden geliyor.
+| Sınav dönemi 2025-05 → 2026-11, dolar bazında | Getiri |
+|---|---|
+| USDT'de bekle | -0,2% |
+| BTC al-bekle | -38% |
+| 10 coinlik sepet | -70% |
+| Sınavın en iyisi (günlük trend, BTC 200 gün ortalamasının üstündeyken) | +31% (10 işlem) |
 
-Geçmiş sonuç gelecek garantisi değildir.
+50 adaydan 27'si 6 testin 5'ini geçti, hiçbiri şans testini geçemedi. Yani henüz güvenilir bir kazanan yok; canlı lig bunun için var. 1.3'te yazan +%679'un büyük kısmı TL'nin değer kaybından ve bugün hâlâ ayakta olan coinlerin seçilmesinden geliyordu.
 
-## Öğrenme modu ve raporlar
-
-Öğrenme sayfasındaki anahtar açıkken uygulama sahte parayla sürekli deneme yapar ve ayarlarını rakip ayarlarla yarıştırır. Gerçek para kullanmaz. İyi çıkan adaylar, ayrı tutulan dönemde optimizasyonun testini geçmeden kullanılmaz. Pencere kapatılınca simge durumunda çalışmaya devam eder, tamamen kapatmak için menüdeki **Çıkış** kullanılır.
-
-Veri klasöründeki `reports/`: `islemler.csv` (sinyal ve gerçekleşen fiyat farkı dahil), `gecmis_test_gunlugu.csv`, `optimizasyon_gunlugu.csv`, `testler/` ve `ogrenme/`.
+Sahte para sonuçları gerçek kazanç garantisi değildir, yatırım tavsiyesi değildir.
 
 Kaynak koddan çalıştırmak için: `pip install -r requirements-app.txt` ve `python MoneyPrint.pyw`.
 
@@ -118,6 +113,7 @@ pytest
 - [x] Masaüstü uygulaması, tek tıkla güncelleme
 - [x] Haber takibi (web, YouTube, Telegram) ve duygu puanlama
 - [x] Otomatik ayar optimizasyonu
+- [x] 1.4: yalnızca öğrenme modu, sınav ve canlı lig (gerçek işlem ekranları kodda duruyor, görünmüyor)
 - [x] 1.1: 3 strateji (trend, dipten dönüş, kırılım) ve otomatik strateji seçimi
 - [x] 1.1: korumalar (stop serisi molası, düşüş freni, satış sonrası bekleme, acil kilit), iz süren stop
 - [x] 1.1: çok dönemli ileriye dönük test ile optimizasyon

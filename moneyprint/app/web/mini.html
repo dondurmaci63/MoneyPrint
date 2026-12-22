@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<title>MoneyPrint</title>
+<link rel="stylesheet" href="style.css">
+<style>
+  body { background: var(--panel); border: 1px solid var(--line); height: 100vh; padding: 12px 14px; overflow: hidden; user-select: none; cursor: move; display: flex; flex-direction: column; gap: 8px; }
+  .row { align-items: center; justify-content: space-between; gap: 8px; }
+  .row img { width: 22px; height: 22px; }
+  #what { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 13px; }
+  .bar { height: 5px; flex: none; }
+  .btn { padding: 5px 12px; font-size: 12px; }
+  .grow { flex: 1; font-weight: 700; }
+  .foot { margin-top: auto; }
+</style>
+</head>
+<body>
+  <div class="row"><img src="logo.svg" alt=""><span class="grow">MoneyPrint</span><span class="status" id="dot"><i></i><span id="st">Çalışıyor</span></span></div>
+  <div id="what">Hazırlanıyor…</div>
+  <div class="bar"><i id="pb"></i></div>
+  <div class="small muted" id="lead"></div>
+  <div class="row foot"><button class="btn btn-gold" id="open">Aç</button><button class="btn btn-ghost" id="quit">Tamamen kapat</button></div>
+<script>
+"use strict";
+const $ = (s) => document.querySelector(s);
+const nf = (v, d) => Number(v).toLocaleString("tr-TR", { maximumFractionDigits: d });
+async function tick() {
+  try {
+    const r = await window.pywebview.api.lab_mini();
+    if (r && r.ok) {
+      const d = r.data;
+      $("#dot").classList.toggle("on", d.calisiyor);
+      $("#st").textContent = d.calisiyor ? "Öğreniyor" : d.acik ? "Başlıyor" : "Kapalı";
+      $("#what").textContent = (d.is && d.is.is) || "Hazırlanıyor…";
+      $("#pb").style.width = `${(d.is && d.is.yuzde) || 0}%`;
+      $("#lead").textContent = d.lider ? `Önde: ${d.lider.ad} ${d.lider.getiri > 0 ? "+" : ""}${nf(d.lider.getiri, 1)}%  ·  ${nf(d.deneme, 0)} deneme` : `${nf(d.deneme, 0)} deneme`;
+    }
+  } catch (e) { /* bir sonraki turda yeniden dener */ }
+  window.miniReady = true;
+}
+function init() {
+  $("#open").addEventListener("click", () => window.pywebview.api.to_main());
+  $("#quit").addEventListener("click", () => window.pywebview.api.quit());
+  tick();
+  setInterval(tick, 4000);
+}
+if (window.pywebview && window.pywebview.api) init(); else window.addEventListener("pywebviewready", init);
+</script>
+</body>
+</html>

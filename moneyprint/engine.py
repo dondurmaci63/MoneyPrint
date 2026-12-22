@@ -42,6 +42,7 @@ class Engine:
         self.killed_at = 0
         self.candle_ms = 3_600_000
         self._dd_window: collections.deque = collections.deque()  # (ts, equity) düşüş freni penceresi
+        self.buy_reasons: dict[tuple[str, int], str] = {}  # (sembol, açılış) -> alış nedeni, işlem günlüğü için
         self.usdt_qty = 0.0  # boştaki nakdin USDT olarak tutulan kısmı
 
     def equity(self, cash: float | None = None) -> float:
@@ -169,6 +170,7 @@ class Engine:
                 return
             self.positions[symbol] = Position(symbol, fill.qty, fill.price, signal.stop_price,
                                               signal.take_profit, last.close_time, fill.quote)
+            self.buy_reasons[(symbol, last.close_time)] = signal.reason
             self.on_event("trade", {"symbol": symbol, "side": "buy", "price": fill.price, "qty": fill.qty,
                                     "signal_price": signal.price,
                                     "pnl": 0.0, "reason": signal.reason, "ts": last.close_time})
@@ -176,6 +178,14 @@ class Engine:
                 f"🔵 AL {symbol} @ {fill.price:,.2f} | adet {fill.qty:.6f} | stop {signal.stop_price:,.2f}"
                 f" | hedef {signal.take_profit:,.2f} | {signal.reason}"
             )
+
+    def mark(self, ts: int) -> None:
+        """Bu mumda hiçbir coin işlenmediyse değer eğrisine yine de bir nokta koyar."""
+        if not self.equity_curve or self.equity_curve[-1][0] != ts:
+            eq = self.equity()
+            self.equity_curve.append((ts, eq))
+            self._dd_window.append((ts, eq))
+            self._check_protections(eq, ts)
 
     # --- korumalar ---------------------------------------------------------------
     def _check_protections(self, equity: float, now: int) -> None:

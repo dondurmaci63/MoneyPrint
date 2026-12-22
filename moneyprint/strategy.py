@@ -15,6 +15,7 @@ Canlıda `evaluate` son mum için aynı kodu kullanır, yani backtest ve canlı 
 from __future__ import annotations
 
 import dataclasses
+import zlib
 
 from dataclasses import dataclass
 from typing import Sequence
@@ -179,6 +180,27 @@ class RegimeStrategy(BaseStrategy):
         return Signal("hold", price)
 
 
+class RandomStrategy(BaseStrategy):
+    """Zar atan bot: hiçbir şey bilmeden al-sat yapar. Onu geçemeyen strateji bir şey bilmiyor demektir.
+
+    Zar mumdan ve tohumdan türetilir; aynı veride her seferinde aynı sonucu verir.
+    """
+
+    def prepare(self, candles):
+        d = super().prepare(candles)
+        d["dice"] = [zlib.crc32(f"{self.s.random_seed}:{c.open_time}:{c.close}".encode()) / 2**32 for c in candles]
+        return d
+
+    def at(self, d, i, in_position):
+        price, a, x = d["close"][i], d["atr"][i], d["dice"][i]
+        if a is None:
+            return Signal("hold", price, reason="yetersiz veri")
+        if in_position:
+            return Signal("sell", price, reason="zar: sat") if x > 0.93 else Signal("hold", price)
+        return self._buy(price, a, "zar: al") if x < 0.05 else Signal("hold", price)
+
+
 def make_strategy(settings: Settings) -> BaseStrategy:
-    return {"meanrev": MeanReversionStrategy, "breakout": BreakoutStrategy, "regime": RegimeStrategy}.get(
+    return {"meanrev": MeanReversionStrategy, "breakout": BreakoutStrategy, "regime": RegimeStrategy,
+            "random": RandomStrategy}.get(
         settings.strategy_name, TrendStrategy)(settings)
