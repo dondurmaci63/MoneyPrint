@@ -490,7 +490,9 @@ def test_lab_process_start_stop_and_ui_state(tmp_path):
                                                          "sinav": {"seviye": 2}, "bugun": {"dolar": 40.0}})
     mini = p.mini()
     assert p.screen()["calisiyor"] and (mini["nesil"], mini["seviye"], mini["dolar"]) == (5, 2, 40.0)
+    first = os.stat(veri.screen_path(str(tmp_path))).st_mtime_ns
     veri.write_json(veri.screen_path(str(tmp_path)), {"surum": 3, "ts": time.time(), "is": {"is": "eski"}, "sezon": {"no": 9}})
+    os.utime(veri.screen_path(str(tmp_path)), ns=(first, first))  # Windows saati kaba: iki yazma aynı anı alabilir
     assert p.mini()["is"] is None  # eski sürümün ekranı yeni sayı gibi gösterilmez
     with pytest.raises(ValueError):
         p.set_power("çok")
