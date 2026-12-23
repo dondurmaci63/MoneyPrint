@@ -19,7 +19,7 @@ STALE = 180  # sn; bu kadar süredir ekran yazılmadıysa süreç yanıt vermiyo
 class LabProcess:
     def __init__(self, folder: str, default_on: bool = True, command: list[str] | None = None):
         self.folder = folder
-        self.dir = os.path.join(folder, "reports", "ogrenme_1.4")
+        self.dir = os.path.join(folder, "reports", "ogrenme_1.4.4")
         os.makedirs(self.dir, exist_ok=True)
         self._command = command
         self._screen = screen_path(folder)
@@ -27,11 +27,16 @@ class LabProcess:
         self._lock = threading.RLock()
         self._last_start = 0.0
         self._cache: tuple[float, dict] = (0.0, {})
-        self.control = {"acik": default_on, "guc": "otomatik", **read_json(self._p("kontrol.json"), {})}
+        self.control = {"acik": default_on, "guc": "otomatik", **self._kept()}
         self._closing = False
 
     def _p(self, name: str) -> str:
         return os.path.join(self.dir, name)
+
+    def _kept(self) -> dict:
+        """Kayıtlı seçimler. Sürüm klasörü yeniyse yalnızca aç/kapa ve güç, önceki sürümün klasöründen devralınır."""
+        old = read_json(os.path.join(self.folder, "reports", "ogrenme_1.4", "kontrol.json"), {})
+        return read_json(self._p("kontrol.json"), None) or {k: old[k] for k in ("acik", "guc") if k in old}
 
     @property
     def on(self) -> bool:
@@ -77,7 +82,9 @@ class LabProcess:
             root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
             flags = 0x4000 | 0x08000000 if os.name == "nt" else 0  # düşük öncelik, konsol penceresi yok
             self._proc = subprocess.Popen(self.command(), cwd=None if getattr(sys, "frozen", False) else root,
-                                          creationflags=flags, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                                          creationflags=flags, stdin=subprocess.DEVNULL,
+                                          # matris hesabı tek çekirdekte: aynı işi çok daha az işlemciyle yapar
+                                          env={**os.environ, "OPENBLAS_NUM_THREADS": "1"}, stdout=subprocess.DEVNULL,
                                           stderr=subprocess.DEVNULL)
             log.info("Öğrenme süreci başladı")
 
@@ -125,10 +132,7 @@ class LabProcess:
     def mini(self) -> dict:
         s = self.screen()
         e = s["ekran"] or {}
-        if e.get("surum") != 3:  # güncellemeden hemen sonra eski sürümün dosyası
+        if e.get("surum") != 4:  # güncellemeden hemen sonra eski sürümün dosyası
             e = {}
-        rows = e.get("sampiyonlar") or []
-        lead = rows[0] if rows else None
-        return {"acik": s["acik"], "calisiyor": s["calisiyor"], "is": e.get("is"),
-                "deneme": (e.get("sezon") or {}).get("deneme", 0),
-                "lider": {"ad": lead["ad"], "not": lead["not"], "test": len(e["testler"])} if lead else None}
+        return {"acik": s["acik"], "calisiyor": s["calisiyor"], "is": e.get("is"), "nesil": (e.get("nesil") or {}).get("no", 0),
+                "seviye": (e.get("sinav") or {}).get("seviye", 0), "dolar": (e.get("bugun") or {}).get("dolar")}

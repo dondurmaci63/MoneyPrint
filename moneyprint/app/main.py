@@ -88,7 +88,7 @@ def _selftest(window, api, path: str) -> None:
         result["mini"] = _wait(lambda: api._mini.evaluate_js("window.miniReady === true"), 15)
         api.to_main()
         time.sleep(1)
-        result["ok"] = (titles == ["Ne öğrendik", "Sınav", "Karşılaştır", "Veri ve raporlar", "Eğitim"]
+        result["ok"] = (titles == ["Hata defteri", "Sınav", "Gelişim", "Veri ve raporlar", "Bugün"]
                         and result["version"] != "v…" and result["surec"] and result["mini"])
     except Exception as exc:  # noqa: BLE001
         import traceback

@@ -2,7 +2,7 @@
 
 # MoneyPrint 🖨️💸
 
-Kripto alım satım ayarlarını **sahte parayla** yarıştırıp hangisinin gerçekten işe yaradığını bulan Windows uygulaması. 1.4 yalnızca öğrenme modudur: hesap, API anahtarı ya da para istemez, gerçek işlem yapmaz.
+Kripto piyasasını izleyen, **öngören ve kendi hatasından öğrenen** bir uzman ekibini sahte parayla çalıştıran Windows uygulaması. 1.4 yalnızca öğrenme modudur: hesap, API anahtarı ya da para istemez, gerçek işlem yapmaz.
 
 ## Kurulum (Windows)
 
@@ -13,16 +13,17 @@ Kripto alım satım ayarlarını **sahte parayla** yarıştırıp hangisinin ger
 
 ## Nasıl öğreniyor?
 
-1. **Eğitim:** her turda 3.000 farklı ayar 2021-07 ile 2025-04 arasında oynatılır. Yedi yöntem yarışır: rejim, trend, dipten dönüş, kırılım, **kendi al-sat kuralını kuran** botlar, **veriden öğrenen** modeller ve bunların birleştiği **takımlar**. İyi sonuç çıkaran yöntem daha çok deneme hakkı alır, hiçbiri tamamen kapanmaz.
-   - Denemelerin bir kısmı rastgele, bir kısmı geçmiş denemelerden öğrenilen "sezgi" ile, kalanı en iyilerin komşusu ya da melezi olarak seçilir.
-   - İlk yılı umutsuz geçen ayar orada bırakılır, denenmiş ayar bir daha hesaplanmaz.
-   - Her tur sonunda ne denendiği ve ne öğrenildiği günlüğe sade cümlelerle yazılır.
-2. **Sınav:** turun öncekilerden farklı davranan en iyi 12 ayarı 7 testten geçer: yeri ve uzunluğu her sınavda kurayla değişen dört dönem, hiç görmediği coinler, çift masraf, kriz haftaları (Mart 2020 gibi), zar atan botlar, komşu ayarlar ve şans testi. Her ayar ömründe bir kez girer, sonuçlar eğitime geri verilmez. Şans testi piyasanın kendi kazancını çıkarır ve bugüne kadar sınava giren bütün ayarları hesaba katar.
-3. **Son sınav:** 2018-05 ile 2019-06 arası hiçbir yerde kullanılmaz. Yalnızca 7 testin hepsini geçen ayar girer ve her açılışta sınır yükselir. Bunu da geçen ayar "güvenilir" sayılır.
-4. Bu sırada arka planda veri seti büyür: güncel haberler, geçmiş haber başlıkları, dış piyasalar. Yeni bilgiler tur başında devreye girer.
-5. Sınav bitince ara vermeden yeni tur başlar. Canlı fiyatlarla deneme 1.7'ye bırakıldı.
+1. **Uzman ekibi:** 28 uzman (güç, eğilim, dipten dönüş, haber, korku, dolar, faiz, dünya borsaları, öğrenen modeller; yükseliş, düşüş ve yatay piyasa uzmanları) aynı günü yorumlar.
+2. **Hafıza:** sistem her gün "bugüne en çok benzeyen geçmiş günlerde kim haklı çıktı?" diye bakar ve sözü ona verir. Kanıt yoksa almaz, dolarda bekler.
+3. **Hata freni ve hata defteri:** kendi kararları benzer günlerde para kaybettirdiyse payını küçültür. Hangi piyasa durumunda ilk seferinde ve sonrasında ne yaptığı ekranda yazar.
+4. **Öngörü:** her coin için 7 günlük fiyat aralığı yazar. Sonuç belli olmadan kaydedilir, sonra değiştirilemez, tahmin karnesinde kaçının tuttuğu görünür.
+5. **Çıraklar:** arka planda sürekli yeni uzman adayları denenir. Geçmişte iyi görünen aday yalnızca çırak olur, en az 90 yeni gün izlenir, işe yaradığını gösterirse ekibe katılır.
+6. **Gittikçe zorlaşan sınav:** 5 basamak, her basamakta 17 alan (yükseliş, düşüş, yatay, çöküş, görmediği coinler, yüksek masraf, geç kalma, eksik veri, şans testi, öngörü isabeti ve diğerleri). Bir basamak ancak bütün alanlar geçilirse geçilir. Sınav dönemleri (2019-07 / 2021-06 ve 2025-05'ten bugüne) uzman seçerken kullanılmaz; sistem o günlerde gün gün ilerler ve yalnızca öncesini bilir.
+7. **Son sınav:** 2018-05 ile 2019-06 arası hiçbir yerde kullanılmaz, yalnızca 5 basamak da geçilince bir kez açılır.
 
-Uygulama ne zaman kapanırsa kapansın kaldığı yerden sürer: inen aylar, denenen ayarlar ve yarım kalan sınav diske yazılır.
+Yeni gün kapanınca son saatler iner ve bütün sistem yenilenip yeniden sınanır. Günde en çok 100.000 aday denenir, sonra bilgisayar dinlenir. Canlı fiyatlarla lig 1.7'ye bırakıldı.
+
+Uygulama ne zaman kapanırsa kapansın kaldığı yerden sürer: inen aylar, çıraklar, tahminler ve sınav sonuçları diske yazılır.
 
 Ayarlar ekranı öğrenmeyi etkilemez. Başarı dolar bazında ölçülür, TL'nin değer kaybı kazanç gibi görünmez.
 
@@ -35,18 +36,18 @@ Ayarlar ekranı öğrenmeyi etkilemez. Başarı dolar bazında ölçülür, TL'n
 - Dış kaynaklar: S&P 500, dolar endeksi, VIX, ABD faizi, altın, BTC'de alıcı payı ve işlem sayısı, ETH fonlaması, BTC vadeli açık pozisyonu.
 - Kaynaklar: [Binance arşivi](https://data.binance.vision), Binance TR, [GDELT Project](https://www.gdeltproject.org), [Alternative.me](https://alternative.me/crypto/fear-and-greed-index/), [Yahoo Finance](https://finance.yahoo.com), haber siteleri. Fiyat verisi her kullanıcının bilgisayarına kaynağından iner, bu depoda paylaşılmaz. `moneyprint/lab/haber_gecmisi.csv` içindeki günlük haber tonu The GDELT Project verisidir (https://www.gdeltproject.org).
 
-Her şey seçtiğin klasördedir (varsayılan Masaüstü\binance): `veri_seti_1.4/` ve `reports/ogrenme_1.4/`. Rapor klasöründeki `OKUBENI.md` dosyaları anlatır. Hiçbir rapor bir yere gönderilmez.
+Her şey seçtiğin klasördedir (varsayılan Masaüstü\binance): `veri_seti_1.4/` ve `reports/ogrenme_1.4.4/`. Rapor klasöründeki `OKUBENI.md` dosyaları anlatır. Hiçbir rapor bir yere gönderilmez.
 
-## İlk tam deneme (1.4.0, 2.000 ayar)
+## İlk ölçüm (1.4.4)
 
-| Sınav dönemi 2025-05 → 2026-11, dolar bazında | Getiri |
-|---|---|
-| USDT'de bekle | -0,2% |
-| BTC al-bekle | -38% |
-| 10 coinlik sepet | -70% |
-| Sınavın en iyisi (günlük trend, BTC 200 gün ortalamasının üstündeyken) | +31% (10 işlem) |
+Dolar bazında, masraf dahil:
 
-50 adaydan 27'si 6 testin 5'ini geçti, hiçbiri şans testini geçemedi. Yani henüz güvenilir bir kazanan yok. 1.3'te yazan +%679'un büyük kısmı TL'nin değer kaybından ve bugün hâlâ ayakta olan coinlerin seçilmesinden geliyordu.
+| Sınav dönemi | Sistem | BTC al-bekle | Coin sepeti |
+|---|---|---|---|
+| 2019-07 / 2021-06 (küresel) | +224% | +223% | +260% |
+| 2025-05 / 2026-11 (Binance TR) | -7% | -37% | -61% |
+
+Sınav seviyesi 0/5: ilk basamakta 17 alanın 16'sını geçti, hiç görmediği coinlerde sepeti geçemedi. Düşüşte parayı iyi koruyor, kazandırma tarafı henüz yeterli değil.
 
 Sahte para sonuçları gerçek kazanç garantisi değildir, yatırım tavsiyesi değildir.
 
@@ -125,6 +126,7 @@ pytest
 - [x] 1.4: yalnızca öğrenme modu (gerçek işlem ekranları kodda duruyor, görünmüyor)
 - [x] 1.4.2: kaldığı yerden sürme, 2017'ye uzanan veri paketi, belirsiz dönemli sınavlar, sürekli eğitim
 - [x] 1.4.3: yöntem yarışı, öğrenen modeller, sezgi, erken eleme, haber konuları ve başlıkları, dış kaynaklar, öğrenme günlüğü
+- [x] 1.4.4: öngören ve hatasından öğrenen uzman ekibi, çıraklar, hata defteri, tahmin karnesi, 5 basamaklı 17 alanlı sınav
 - [ ] 1.7: canlı fiyatlarla lig
 - [x] 1.1: 3 strateji (trend, dipten dönüş, kırılım) ve otomatik strateji seçimi
 - [x] 1.1: korumalar (stop serisi molası, düşüş freni, satış sonrası bekleme, acil kilit), iz süren stop

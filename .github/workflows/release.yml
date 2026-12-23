@@ -78,7 +78,7 @@ jobs:
           Get-Process MoneyPrint -ErrorAction SilentlyContinue | Stop-Process -Force
           $exe = Join-Path $env:LOCALAPPDATA "Programs\MoneyPrint\MoneyPrint.exe"
           if (-not (Test-Path $exe)) { Write-Error "Kurulan exe bulunamadı: $exe"; exit 1 }
-          # Öğrenme süreci ve "tam güç" yardımcıları paketlenmiş exe'de açılabiliyor mu?
+          # Öğrenme süreci paketlenmiş exe'de açılabiliyor mu?
           $labOut = Join-Path $env:RUNNER_TEMP "ogrenme.json"
           $lab = Start-Process $exe -ArgumentList "--ogrenme-test","`"$labOut`"" -PassThru
           $null = $lab.Handle
