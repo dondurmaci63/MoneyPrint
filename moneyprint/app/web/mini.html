@@ -34,6 +34,7 @@ async function tick() {
       $("#st").textContent = d.calisiyor ? "Öğreniyor" : d.acik ? "Başlıyor" : "Kapalı";
       $("#what").textContent = (d.acik && d.is && d.is.is) || (d.acik ? "Hazırlanıyor…" : "Öğrenme kapalı");
       $("#pb").style.width = `${(d.is && d.is.yuzde) || 0}%`;
+      $("#pb").classList.toggle("endless", !!(d.calisiyor && d.is && d.is.yuzde == null));
       const parts = [d.nesil != null && `Nesil ${nf(d.nesil, 0)}`, d.seviye != null && `Sınav ${nf(d.seviye, 0)}/5`, d.dolar != null && `Dolarda %${nf(d.dolar, 0)}`];
       $("#lead").textContent = parts.filter(Boolean).join("  ·  ") || "Sonuç henüz yok";
     }

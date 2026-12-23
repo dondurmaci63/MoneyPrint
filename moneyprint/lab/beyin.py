@@ -2,8 +2,8 @@
 
 İki iş vardır:
   yenile()  yeni gün ya da yeni veri gelince: tablolar, çırak kararları, sınav, hata defteri, karne
-  nesil()   geri kalan zamanda: yeni uzman adayları dener. Günlük deneme bütçesi dolunca dinlenir; aynı veride sonsuza kadar
-            aramak yalnızca şansı büyütür, bilgisayarı da boşuna yorar.
+  nesil()   geri kalan bütün zamanda, hiç durmadan: yeni uzman adayları dener. Çok denemek şansı büyütür, bu yüzden deneme
+            sayısı kimseyi ekibe sokmaz: çırak, yalnızca doğumundan sonraki yeni günlerle kanıtlarsa katılır.
 Durum her adımda diske yazılır, süreç nerede kapanırsa oradan sürer.
 """
 
@@ -21,7 +21,7 @@ from .veri import read_json, write_atomic, write_json
 
 log = logging.getLogger("moneyprint.lab")
 BATCH = 500  # bir nesildeki aday
-DAILY = 100_000  # bir veri gününde en çok aday
+SEEN = 300_000  # tekrar denenmesin diye akılda tutulan en çok tarif (bellek dolmasın)
 NEED = 700  # sistemin çalışması için en az gün
 NEW = {"surum": 4, "no": 0, "denenen": 0, "bugun": 0, "gun": 0, "ciraklar": [], "katilan": [], "cikan": [], "eklenen": 0, "ayrilan": 0,
        "gunluk": [], "egri": [], "sinavlar": [], "en_iyi": 0, "kasa": None, "puan": None}
@@ -269,10 +269,6 @@ class Beyin:
         return rows
 
     # --- gelişim -------------------------------------------------------------------------------------
-    @property
-    def resting(self) -> bool:
-        return self.s["bugun"] >= DAILY
-
     def nesil(self) -> None:
         """Bir nesil: BATCH aday denenir, iki eğitim döneminde de katkı veren çırak olur."""
         t0, s = time.time(), self.s
@@ -300,8 +296,10 @@ class Beyin:
                 s["ciraklar"].append({"p": p, "ad": ad, "tur": tur, "no": s["no"], "dogum": int(self.zs.day[-1]), "puan": x["puan"], "katki": x["katki"], "gun": 0})
                 came.append(ad)
                 self._teach()
+        if not c or len(self._seen) >= SEEN:
+            self._seen.clear()
         s["denenen"] += len(c)
-        s["bugun"] += max(len(c), BATCH // 5)  # yeni tarif kalmadıysa da bütçe dolar, boşuna dönülmez
+        s["bugun"] += len(c)
         s["cikan"] = (s["cikan"] + left)[-50:]
         self._note(len(c), came, [x["ad"] for x in left])
         self.save()

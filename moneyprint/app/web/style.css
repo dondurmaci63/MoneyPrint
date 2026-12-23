@@ -127,6 +127,9 @@ canvas { width: 100%; display: block; }
 .param span { color: var(--muted); font-size: 12px; }
 .bar { height: 8px; background: var(--panel-2); border-radius: 99px; overflow: hidden; }
 .bar i { display: block; height: 100%; width: 0; background: linear-gradient(90deg, var(--gold), var(--green)); transition: width .4s; }
+.bar i.endless { width: 30% !important; transition: none; animation: endless 2.4s ease-in-out infinite alternate; }
+@keyframes endless { to { transform: translateX(233%); } }
+@media (prefers-reduced-motion: reduce) { .bar i.endless { width: 100% !important; animation: none; } }
 .opt-status { display: flex; flex-direction: column; gap: 10px; }
 
 /* Settings */

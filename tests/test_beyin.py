@@ -180,17 +180,24 @@ def test_joining_expert_leaves_the_past_untouched_and_state_survives_restart(bra
     assert "Deneme" in [q["ad"] for q in again.staff()]
 
 
-def test_daily_budget_resets_with_a_new_day(brain, mk, tmp_path, monkeypatch):
-    monkeypatch.setattr(beyin, "DAILY", 500)
+def test_search_never_stops_and_memory_stays_small(brain, mk, tmp_path, monkeypatch):
     b = clone(brain, tmp_path)
     b.yenile(mk)
+    b.s.update(bugun=100_000, denenen=100_000)  # 1.4.4 burada duruyordu
     b.nesil()
-    assert b.resting
+    assert b.s["bugun"] == b.s["denenen"] == 100_500 and len(b._seen) == 500
+    monkeypatch.setattr(beyin, "SEEN", 1000)
+    b.nesil()
+    assert not b._seen and b.s["denenen"] == 101_000  # tarif hafızası boşalır, deneme sayısı silinmez
+    monkeypatch.setattr(nesil, "fresh", lambda *a: [])
+    b._seen.add("x")
+    b.nesil()
+    assert not b._seen and b.s["denenen"] == 101_000  # yeni tarif kalmadıysa baştan başlar, takılmaz
     b.yenile(mk)
-    assert b.resting  # aynı günün verisi bütçeyi sıfırlamaz
+    assert b.s["bugun"] == 101_000 and not b.s["katilan"]  # aynı gün: sayaç sürer; ne kadar denenirse denensin geçmişle katılım yok
     b.s["gun"] -= 1
     b.yenile(mk)
-    assert not b.resting and b.s["no"] == 1
+    assert b.s["bugun"] == 0 and b.s["denenen"] == 101_000
 
 
 # --- sınav --------------------------------------------------------------------------------
@@ -265,8 +272,7 @@ def test_screen_is_complete_and_valid_json(brain):
     brain.s["denenen"] = old
 
 
-def test_worker_learns_then_rests_and_writes_reports(brain, mk, tmp_path, monkeypatch):
-    monkeypatch.setattr(beyin, "DAILY", 1000)
+def test_worker_learns_without_a_break_and_writes_reports(brain, mk, tmp_path, monkeypatch):
     monkeypatch.setattr("moneyprint.lab.haber.PACKED", str(tmp_path / "yok.csv"))
     lab = worker.Lab(str(tmp_path), news=NewsData(str(tmp_path), FakeNews()), sources=Kaynaklar(str(tmp_path), FakeSource()))
     lab.brain.cache = brain.cache
@@ -274,13 +280,19 @@ def test_worker_learns_then_rests_and_writes_reports(brain, mk, tmp_path, monkey
     monkeypatch.setattr(lab, "sync", lambda: None)
     monkeypatch.setattr(lab, "pause", lambda s: None)
     seen = []
-    for _ in range(4):
+    lab.brain.s["bugun"] = 100_000
+    wrote = []
+    monkeypatch.setattr(lab, "reports", lambda f=lab.reports: wrote.append(1) or f())
+    for i in range(4):
+        if i == 3:
+            lab.last["rapor"] -= worker.REPORT_EVERY + 1
         lab.step()
         lab.write_screen()
         e = json.loads(open(veri.screen_path(str(tmp_path)), encoding="utf-8").read(), parse_constant=pytest.fail)
         seen.append(e["is"]["is"].split(";")[0])
-    assert seen == ["Sistem yeni verilerle yenileniyor ve sınanıyor", *["Yeni uzman adayları deneniyor"] * 2, "Bugünkü araştırma bitti"]
-    assert lab.dir.endswith("ogrenme_1.4.4") and lab.brain.s["no"] == 2 and e["raporlar"]
+    assert seen == ["Sistem yeni verilerle yenileniyor ve sınanıyor", *["Yeni uzmanlar deneniyor"] * 3]
+    assert lab.dir.endswith("ogrenme_1.4.4") and lab.brain.s["no"] == 3 and e["raporlar"]
+    assert len(wrote) == 2  # yenilenince ve sonra saatte bir
     for name in e["raporlar"]:
         assert open(os.path.join(lab.dir, name), encoding="utf-8").read().startswith("# ")
 

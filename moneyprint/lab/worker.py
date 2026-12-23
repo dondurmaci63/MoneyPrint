@@ -6,8 +6,8 @@ Uygulama ile yalnızca dosya üzerinden konuşur (reports/ogrenme_1.4.4):
   ekran.json    bu süreç yazar: arayüzde görünen her şey
 Ayarlar sekmesindeki settings.json hiç okunmaz ve yazılmaz.
 
-Günde bir kez yeni fiyat ve haberler devreye girer, sistem yenilenir ve sınanır; kalan sürede yeni uzman adayları denenir,
-günlük deneme bütçesi dolunca dinlenir. Her şey diske yazıldığı için süreç nerede durursa oradan sürer.
+Günde bir kez yeni fiyat ve haberler devreye girer, sistem yenilenir ve sınanır; kalan sürede hiç durmadan yeni
+uzman adayları denenir. Her şey diske yazıldığı için süreç nerede durursa oradan sürer.
 İndirme işleri ayrı iş parçacığındadır (toplayici.py). Canlı lig (lig.py) 1.7'ye kadar kapalıdır, buradan çağrılmaz.
 """
 
@@ -20,7 +20,7 @@ import time
 import traceback
 
 from . import nesil, rapor, zihin
-from .beyin import DAILY, Beyin
+from .beyin import Beyin
 from .bot import Market
 from .haber import NewsData
 from .kaynak import Kaynaklar
@@ -34,6 +34,7 @@ POWER = {"otomatik": 1.0, "hafif": 0.25, "normal": 0.6, "tam": 1.0}
 IDLE_AFTER = 180  # bu kadar saniye klavye/fareye dokunulmadıysa bilgisayar boşta sayılır
 INFO_EVERY = 3600
 DATA_EVERY = 24 * 3600
+REPORT_EVERY = 3600
 AFTER_CLOSE = 900  # günlük mum kapandıktan bu kadar saniye sonra yeni gün indirilir
 
 
@@ -138,10 +139,9 @@ class Lab:
         self.brain = Beyin(self.dir, local_path(folder, "tahmin"), NAMES)
         self.mk: dict[str, Market] = {}
         self.dirty = False  # veri değişti, sistem yenilenmeli
-        self.busy = {"is": "başlıyor", "yuzde": None, "kalan_sn": None}
-        self.last = {"bilgi": 0.0, "ekran": 0.0, "veri_dene": 0.0, "kuresel_dene": 0.0}
+        self.busy = {"is": "başlıyor", "yuzde": None}
+        self.last = {"bilgi": 0.0, "ekran": 0.0, "veri_dene": 0.0, "kuresel_dene": 0.0, "rapor": 0.0}
         self._info: tuple[int, frozenset] = (-1, frozenset())  # (toplayıcı sürümü, bilgi adları)
-        self._rested = 0  # raporu yazılmış dinlenme günü
         self._data_summary = self._data_state()
 
     @property
@@ -168,8 +168,8 @@ class Lab:
         while time.time() < end and not self.stopping():
             time.sleep(min(0.5, max(0.0, end - time.time())))
 
-    def status(self, what: str, pct: float | None = None, force: bool = False, left: float | None = None) -> None:
-        self.busy = {"is": what, "yuzde": None if pct is None else round(pct, 1), "kalan_sn": None if left is None else round(left)}
+    def status(self, what: str, pct: float | None = None, force: bool = False) -> None:
+        self.busy = {"is": what, "yuzde": None if pct is None else round(pct, 1)}
         if force or time.time() - self.last["ekran"] >= 4:
             self.write_screen()
 
@@ -237,7 +237,7 @@ class Lab:
         t0, s = time.time(), self.brain.s
         self.brain.nesil()
         rate = self.duty()
-        self.status("Yeni uzman adayları deneniyor", s["bugun"] / DAILY * 100, left=(DAILY - s["bugun"]) * self.brain.speed / rate)
+        self.status(f"Yeni uzmanlar deneniyor; bugün {s['bugun']:,} aday".replace(",", "."))
         if rate < 1:
             self.pause((time.time() - t0) * (1 / rate - 1))
 
@@ -264,6 +264,7 @@ class Lab:
             log.info("Ekran dosyası yazılamadı: %s", exc)
 
     def reports(self) -> None:
+        self.last["rapor"] = time.time()
         rapor.write_all(self.dir, self.screen(), self.collector.study, self.collector.words)
 
     # --- ana döngü -----------------------------------------------------------------------
@@ -281,15 +282,10 @@ class Lab:
             self.brain.yenile(self.mk)
             self.dirty = False
             self.reports()
-        elif not self.brain.resting:
-            self.learn()
         else:
-            s = self.brain.s
-            if self._rested != s["gun"]:
-                self._rested = s["gun"]
+            self.learn()
+            if time.time() - self.last["rapor"] > REPORT_EVERY:
                 self.reports()
-            self.status("Bugünkü araştırma bitti; yeni gün kapanınca sürecek", 100)
-            self.pause(15)
 
     def run(self) -> None:
         errors = 0

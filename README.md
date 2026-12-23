@@ -21,7 +21,7 @@ Kripto piyasasını izleyen, **öngören ve kendi hatasından öğrenen** bir uz
 6. **Gittikçe zorlaşan sınav:** 5 basamak, her basamakta 17 alan (yükseliş, düşüş, yatay, çöküş, görmediği coinler, yüksek masraf, geç kalma, eksik veri, şans testi, öngörü isabeti ve diğerleri). Bir basamak ancak bütün alanlar geçilirse geçilir. Sınav dönemleri (2019-07 / 2021-06 ve 2025-05'ten bugüne) uzman seçerken kullanılmaz; sistem o günlerde gün gün ilerler ve yalnızca öncesini bilir.
 7. **Son sınav:** 2018-05 ile 2019-06 arası hiçbir yerde kullanılmaz, yalnızca 5 basamak da geçilince bir kez açılır.
 
-Yeni gün kapanınca son saatler iner ve bütün sistem yenilenip yeniden sınanır. Günde en çok 100.000 aday denenir, sonra bilgisayar dinlenir. Canlı fiyatlarla lig 1.7'ye bırakıldı.
+Yeni gün kapanınca son saatler iner ve bütün sistem yenilenip yeniden sınanır. Kalan bütün sürede durmadan yeni aday denenir; bilgisayarı ne kadar kullanacağını Hafif, Otomatik ya da Tam güçle seçersin. Canlı fiyatlarla lig 1.7'ye bırakıldı.
 
 Uygulama ne zaman kapanırsa kapansın kaldığı yerden sürer: inen aylar, çıraklar, tahminler ve sınav sonuçları diske yazılır.
 
@@ -127,6 +127,7 @@ pytest
 - [x] 1.4.2: kaldığı yerden sürme, 2017'ye uzanan veri paketi, belirsiz dönemli sınavlar, sürekli eğitim
 - [x] 1.4.3: yöntem yarışı, öğrenen modeller, sezgi, erken eleme, haber konuları ve başlıkları, dış kaynaklar, öğrenme günlüğü
 - [x] 1.4.4: öngören ve hatasından öğrenen uzman ekibi, çıraklar, hata defteri, tahmin karnesi, 5 basamaklı 17 alanlı sınav
+- [x] 1.4.5: günlük aday sınırı kalktı, öğrenme hiç durmaz
 - [ ] 1.7: canlı fiyatlarla lig
 - [x] 1.1: 3 strateji (trend, dipten dönüş, kırılım) ve otomatik strateji seçimi
 - [x] 1.1: korumalar (stop serisi molası, düşüş freni, satış sonrası bekleme, acil kilit), iz süren stop

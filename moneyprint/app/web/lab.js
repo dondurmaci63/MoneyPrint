@@ -46,9 +46,8 @@ const waitText = (b) => (b.dolar == null ? "Emin olmadığında dolarda bekler."
 function renderToday(e) {
   const b = e.bugun || {}, w = e.is || {}, x = e.sinav || {}, k = e.karne || {};
   $("#nowText").textContent = !lab.acik ? "Öğrenme kapalı. Sağ üstteki anahtardan açabilirsin." : w.is || "Öğrenme süreci başlıyor…";
-  const left = w.kalan_sn;
-  $("#nowEta").textContent = lab.acik && left ? `yaklaşık ${left > 5400 ? `${nf(left / 3600, 1)} saat` : `${Math.max(1, Math.round(left / 60))} dk`} kaldı` : "";
   $("#nowBar").style.width = `${width(w.yuzde)}%`;
+  $("#nowBar").classList.toggle("endless", !!(lab.acik && w.is && w.yuzde == null));
 
   kpi("kState", b.durum ? b.durum.ad : "Henüz yok", b.durum ? b.durum.anlat : "");
   kpi("kDollar", share(b.dolar), "emin değilse dolarda bekler");

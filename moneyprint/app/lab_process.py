@@ -26,7 +26,7 @@ class LabProcess:
         self._proc: subprocess.Popen | None = None
         self._lock = threading.RLock()
         self._last_start = 0.0
-        self._cache: tuple[float, dict] = (0.0, {})
+        self._cache: tuple[tuple | None, dict] = (None, {})
         self.control = {"acik": default_on, "guc": "otomatik", **self._kept()}
         self._closing = False
 
@@ -117,7 +117,8 @@ class LabProcess:
     def screen(self) -> dict:
         self.ensure()
         try:
-            stamp = os.path.getmtime(self._screen)
+            st = os.stat(self._screen)
+            stamp = (st.st_mtime_ns, st.st_size, st.st_ino)  # saat tek başına yetmez: Windows'ta iki yazma aynı anı alabilir
             if stamp != self._cache[0]:
                 data = read_json(self._screen, None)
                 if data:
