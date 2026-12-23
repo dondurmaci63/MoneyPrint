@@ -32,9 +32,10 @@ async function tick() {
       const d = r.data;
       $("#dot").classList.toggle("on", d.calisiyor);
       $("#st").textContent = d.calisiyor ? "Öğreniyor" : d.acik ? "Başlıyor" : "Kapalı";
-      $("#what").textContent = (d.is && d.is.is) || "Hazırlanıyor…";
+      $("#what").textContent = (d.acik && d.is && d.is.is) || (d.acik ? "Hazırlanıyor…" : "Öğrenme kapalı");
       $("#pb").style.width = `${(d.is && d.is.yuzde) || 0}%`;
-      $("#lead").textContent = d.lider ? `Önde: ${d.lider.ad} (${d.lider.not}/${d.lider.test} test)  ·  ${nf(d.deneme, 0)} deneme` : `${nf(d.deneme, 0)} deneme`;
+      const parts = [d.nesil != null && `Nesil ${nf(d.nesil, 0)}`, d.seviye != null && `Sınav ${nf(d.seviye, 0)}/5`, d.dolar != null && `Dolarda %${nf(d.dolar, 0)}`];
+      $("#lead").textContent = parts.filter(Boolean).join("  ·  ") || "Sonuç henüz yok";
     }
   } catch (e) { /* bir sonraki turda yeniden dener */ }
   window.miniReady = true;

@@ -18,9 +18,9 @@
       </div>
     </div>
     <nav class="nav">
-      <button class="nav-item active" data-view="train"><span class="ico">◉</span>Eğitim</button>
-      <button class="nav-item" data-view="compare"><span class="ico">⇄</span>Karşılaştır</button>
-      <button class="nav-item" data-view="learn"><span class="ico">✦</span>Ne öğrendik</button>
+      <button class="nav-item active" data-view="train"><span class="ico">◉</span>Bugün</button>
+      <button class="nav-item" data-view="compare"><span class="ico">↗</span>Gelişim</button>
+      <button class="nav-item" data-view="learn"><span class="ico">✎</span>Hata defteri</button>
       <button class="nav-item" data-view="exam"><span class="ico">✓</span>Sınav</button>
       <button class="nav-item" data-view="data"><span class="ico">≡</span>Veri ve raporlar</button>
     </nav>
@@ -50,7 +50,7 @@
   <main class="main">
     <header class="topbar">
       <div class="top-left">
-        <h1 id="viewTitle">Eğitim</h1>
+        <h1 id="viewTitle">Bugün</h1>
         <span class="badge">SAHTE PARA</span>
         <span class="badge hidden" id="modeBadge">PAPER</span>
         <span class="badge badge-dim hidden" id="marketBadge">Binance TR</span>
@@ -69,78 +69,85 @@
     <div id="toast" class="toast hidden"></div>
     <div id="warnBox" class="callout callout-warn hidden"></div>
 
-    <!-- EĞİTİM (canlı lig 1.7'de geri gelecek, kodu lab/lig.py) -->
+    <!-- BUGÜN -->
     <section class="view" id="view-train">
       <div class="card now">
-        <ol class="steps" id="steps"></ol>
         <div class="now-line"><b id="nowText">Başlıyor…</b><span class="muted" id="nowEta"></span></div>
         <div class="bar"><i id="nowBar"></i></div>
         <p class="muted small saved">Her adım kaydedilir. Durdurursan ya da uygulamayı kapatırsan kaldığı yerden sürer.</p>
       </div>
       <div class="kpis">
-        <div class="kpi"><div class="kpi-label">Denenen ayar</div><div class="kpi-value" id="kTrials">0</div><div class="kpi-sub" id="kTrialsSub"></div></div>
-        <div class="kpi"><div class="kpi-label">Sınava giren</div><div class="kpi-value" id="kExams">0</div><div class="kpi-sub" id="kExamsSub"></div></div>
-        <div class="kpi"><div class="kpi-label">Öndeki ayar</div><div class="kpi-value" id="kLead">—</div><div class="kpi-sub" id="kLeadSub"></div></div>
-        <div class="kpi"><div class="kpi-label">Güvenilir ayar</div><div class="kpi-value" id="kWinner">Henüz yok</div><div class="kpi-sub" id="kWinnerSub"></div></div>
+        <div class="kpi"><div class="kpi-label">Piyasanın durumu</div><div class="kpi-value" id="kState">—</div><div class="kpi-sub" id="kStateSub"></div></div>
+        <div class="kpi"><div class="kpi-label">Dolarda bekleyen</div><div class="kpi-value" id="kDollar">—</div><div class="kpi-sub" id="kDollarSub"></div></div>
+        <div class="kpi"><div class="kpi-label">Sınav seviyesi</div><div class="kpi-value" id="kLevel">—</div><div class="kpi-sub" id="kLevelSub"></div></div>
+        <div class="kpi"><div class="kpi-label">Sert düşüş olasılığı</div><div class="kpi-value" id="kCrash">—</div><div class="kpi-sub" id="kCrashSub"></div></div>
       </div>
-      <div class="card">
-        <div class="card-head"><h3>Yöntemler yarışıyor</h3><span class="muted small">İyi sonuç çıkaran yöntem daha çok deneme hakkı alır</span></div>
-        <div class="scroll"><table class="table" id="methodTable"><thead><tr><th>Yöntem</th><th>Deneme payı</th><th>Denenen</th><th>Eğitimde en iyi puan</th><th>Sınavda en çok geçtiği test</th></tr></thead><tbody></tbody></table></div>
-      </div>
-      <div class="card">
-        <div class="card-head"><h3>Öğrenme günlüğü</h3><button class="btn btn-ghost btn-sm hidden" id="diaryMore">Eski turlar</button></div>
-        <div id="diary"></div>
-      </div>
-      <div class="card">
-        <div class="card-head"><h3>Şampiyonlar</h3><span class="muted small" id="champHint"></span></div>
-        <div class="scroll"><table class="table league" id="champTable"><thead><tr><th></th><th>Ayar</th><th>Durum</th><th>Geçtiği test</th><th>Kıyasa fark</th><th title="Dört sınav döneminin ortalaması">Dönem getirisi ($)</th><th>En büyük düşüş</th><th>İşlem</th><th>Mayıs 2025'ten beri</th></tr></thead><tbody></tbody></table></div>
-        <div class="empty" id="champEmpty">İlk sınavdan sonra en başarılı ayarlar burada sıralanır.</div>
-      </div>
-      <div class="card hidden" id="botCard"></div>
-      <div class="card">
-        <div class="card-head"><h3>Turdan tura gelişim</h3><span class="muted small">Her tur yeni ayarları, önceki en iyilerin komşularını ve melezlerini dener</span></div>
-        <div class="scroll"><table class="table" id="roundTable"><thead><tr><th>Tur</th><th>Denenen</th><th>Eğitimde en iyi puan</th><th>Sınavda kıyasa fark</th><th>En çok geçilen test</th><th>Hepsini geçen</th></tr></thead><tbody></tbody></table></div>
-        <div class="empty" id="roundEmpty">İlk tur bitince burada görünür.</div>
-      </div>
-    </section>
-
-    <!-- KARŞILAŞTIR -->
-    <section class="view hidden" id="view-compare">
-      <div class="card">
-        <div class="card-head"><h3>Ayarları yan yana koy</h3><span class="muted small">En çok 4 seçim</span></div>
-        <p class="muted small">Eğitimde hiç kullanılmayan dönem, dolar bazında. Şampiyonlar bu dönemin parçalarında sınandığı için eğri kanıt değil, fikir verir.</p>
-        <div class="chips" id="cmpChips"></div>
-        <div class="legend" id="cmpLegend"></div>
-        <div class="chart-wrap"><canvas id="cmpChart"></canvas><div class="tip hidden" id="cmpTip"></div></div>
-        <div class="empty hidden" id="cmpChartEmpty">Grafik ilk sınavdan sonra oluşur.</div>
-      </div>
-      <div class="card"><div class="card-head"><h3>Sonuçlar ve ayarlar</h3><span class="muted small">Farklı olan ayarlar vurgulanır</span></div>
-        <div class="scroll"><table class="table" id="cmpGrid"></table></div></div>
-    </section>
-
-    <!-- NE ÖĞRENDİK -->
-    <section class="view hidden" id="view-learn">
-      <div class="card"><div class="card-head"><h3>Kısaca</h3></div><ul class="notes" id="lessonNotes"></ul></div>
-      <div class="card"><div class="card-head"><h3>Hangi ayar işe yarıyor?</h3><span class="muted small">O ayarla denenenlerin yüzde kaçı en iyi beşte bire girdi. Çizgi: şansla beklenen %20</span></div>
-        <div id="effects" class="effects"></div></div>
+      <div class="card"><div class="card-head"><h3>Bugünkü dağılım</h3><span class="muted small" id="todayDate"></span></div>
+        <div class="scroll"><table class="table" id="shareTable"><thead><tr><th>Coin</th><th>Pay</th><th>7 günlük tahmini aralık</th></tr></thead><tbody></tbody></table></div>
+        <div class="empty hidden" id="shareTableEmpty">Henüz yok.</div>
+        <p class="muted small">Aralık: fiyatın 7 günde 10 seferin 8'inde bu sınırlar içinde kalması beklenir. Gerçek para ile işlem yapılmaz.</p></div>
       <div class="grid-2 even">
-        <div class="card"><div class="card-head"><h3>Piyasa türü ve yıl</h3></div><div id="gMarket"></div></div>
-        <div class="card"><div class="card-head"><h3>Coinler</h3></div><div id="gCoin"></div></div>
-        <div class="card"><div class="card-head"><h3>Nasıl sattı?</h3></div><div id="gExit"></div></div>
-        <div class="card"><div class="card-head"><h3>Haberden sonraki 7 gün</h3><span class="muted small">BTC, dolar bazında</span></div><div id="gNews"></div></div>
+      <div class="card"><div class="card-head"><h3>Neden böyle?</h3></div>
+        <ul class="notes" id="why"></ul>
+        <p class="muted" id="wait"></p></div>
+      <div class="card"><div class="card-head"><h3>Kimin sözü ne kadar geçiyor?</h3></div>
+        <div id="experts"></div></div>
       </div>
-      <div class="card"><div class="card-head"><h3>Başlıklardaki kelimelerden sonra BTC</h3><span class="muted small">Sonraki 7 gün, dolar bazında</span></div><div id="gWords"></div>
+      <div class="card"><div class="card-head"><h3>Tahmin karnesi</h3><span class="muted small" id="cardHint"></span></div>
+        <p class="muted small">Tahmin, sonucu belli olmadan yazılır ve sonradan değiştirilmez.</p>
+        <div class="params" id="cardBox"></div>
+        <div class="bar"><i id="cardBar"></i></div>
+        <div class="scroll"><table class="table" id="cardTable"><thead><tr><th>Gün</th><th>Coin</th><th>Tahmin aralığı</th><th>Olan</th><th>Sonuç</th></tr></thead><tbody></tbody></table></div>
+        <div class="empty hidden" id="cardTableEmpty">Henüz yok.</div></div>
+    </section>
+
+    <!-- GELİŞİM -->
+    <section class="view hidden" id="view-compare">
+      <div class="kpis">
+        <div class="kpi"><div class="kpi-label">Nesil</div><div class="kpi-value" id="gNo">—</div><div class="kpi-sub" id="gNoSub"></div></div>
+        <div class="kpi"><div class="kpi-label">Denenen uzman</div><div class="kpi-value" id="gTried">—</div><div class="kpi-sub" id="gTriedSub"></div></div>
+        <div class="kpi"><div class="kpi-label">Ekibe giren</div><div class="kpi-value" id="gIn">—</div><div class="kpi-sub" id="gInSub"></div></div>
+        <div class="kpi"><div class="kpi-label">Ekipten çıkan</div><div class="kpi-value" id="gOut">—</div><div class="kpi-sub" id="gOutSub"></div></div>
       </div>
+      <div class="card"><div class="card-head"><h3>Sistem, BTC ve sepet</h3><span class="muted small">Başlangıca göre yüzde</span></div>
+        <div class="legend" id="curveLegend"></div>
+        <div class="chart-wrap"><canvas id="curveChart"></canvas><div class="tip hidden" id="curveTip"></div></div>
+        <div class="empty hidden" id="curveEmpty">Henüz yok.</div>
+        <p class="muted small">Geçmiş veride hesaplanan sonuç, gelecek için söz vermez.</p></div>
+      <div class="card"><div class="card-head"><h3>Uzman ekibi</h3><span class="muted small">Katkı: o uzman olmasa sonuç ne kadar değişirdi</span></div>
+        <div class="scroll"><table class="table" id="teamTable"><thead><tr><th>Uzman</th><th>Türü</th><th>Katıldığı nesil</th><th>Söz payı</th><th>Katkısı</th></tr></thead><tbody></tbody></table></div>
+        <div class="empty hidden" id="teamTableEmpty">Henüz yok.</div></div>
+      <div class="card"><div class="card-head"><h3>Hangi veri işe yarıyor?</h3><span class="muted small">Katkı: bu veriyle ekibe bir uzman daha eklenince ne değişiyor?</span></div>
+        <div class="scroll"><table class="table" id="dataTable"><thead><tr><th>Veri</th><th>Uzman</th><th>Yıllık katkı</th><th>Olmasa yıllık fark</th><th>Sınav dönemi</th><th>Sonuç</th></tr></thead><tbody></tbody></table></div>
+        <div class="empty hidden" id="dataTableEmpty">Henüz yok.</div></div>
+      <div class="card"><div class="card-head"><h3>Nesilden nesile puan</h3><span class="muted small">Çıraklar dahil eğitim puanı. Gerçek ilerleme Sınav sekmesindedir</span></div>
+        <canvas id="genChart"></canvas>
+        <div class="empty hidden" id="genEmpty">En az iki nesil bitince çizilir.</div></div>
+      <div class="card"><div class="card-head"><h3>Gelişim günlüğü</h3></div>
+        <div id="diary"></div>
+        <button class="btn btn-ghost btn-sm hidden" id="diaryMore">Eski nesiller</button></div>
+    </section>
+
+    <!-- HATA DEFTERİ -->
+    <section class="view hidden" id="view-learn">
+      <div class="callout" id="waitNote"></div>
+      <div class="card"><div class="card-head"><h3>Piyasa durumlarına göre hatalar</h3><span class="muted small">Aynı hatayı tekrarlıyor mu?</span></div>
+        <div class="scroll"><table class="table" id="errorTable"><thead><tr><th>Durum</th><th>Gün</th><th>İlk karşılaşmalarda günlük</th><th>Sonrakilerde günlük</th><th>Verilen yetki</th><th>Çıkarılan ders</th></tr></thead><tbody></tbody></table></div>
+        <div class="empty hidden" id="errorTableEmpty">Henüz yok.</div>
+        <p class="muted small">Yetki: sistem o durumda hata yaptıkça kendini kısar. %100 tam yetki, %0 hiç alım yapma.</p></div>
+      <div class="card"><div class="card-head"><h3>Dersler</h3></div>
+        <ul class="notes" id="lessons"></ul></div>
     </section>
 
     <!-- SINAV -->
     <section class="view hidden" id="view-exam">
-      <div class="card"><div class="card-head"><h3>Bir ayar güvenilir sayılmadan önce neleri geçmeli?</h3></div><div class="tests" id="testList"></div></div>
-      <div class="card"><div class="card-head"><h3 id="examTitle">Sınav sonuçları</h3><span class="muted small" id="examHint"></span></div>
-        <div class="callout" id="examNote"></div>
-        <div class="scroll"><table class="table" id="examTable"><thead></thead><tbody></tbody></table></div></div>
-      <div class="card"><div class="card-head"><h3>Bu turun eğitiminde önde olanlar</h3><span class="muted small">Sınava girmeden bu puanlara güvenilmez</span></div>
-        <table class="table" id="topTable"><thead><tr><th>Ayar</th><th>Puan</th><th>Yıllık ($)</th><th>En büyük düşüş</th><th>Düşen piyasada yıllık</th><th>İşlem</th></tr></thead><tbody></tbody></table></div>
+      <div class="card"><div class="card-head"><h3>Sınav basamakları</h3><span class="muted small" id="examHint"></span></div>
+        <ol class="levels" id="levels"></ol>
+        <div class="callout" id="vault"></div></div>
+      <div id="steps"></div>
+      <div class="card"><div class="card-head"><h3>Hangi alanda nasıl?</h3></div>
+        <div class="scroll"><table class="table" id="areaTable"><thead><tr><th>Alan</th><th>Sistem</th><th>BTC</th><th>Sepet</th><th>Sonuç</th></tr></thead><tbody></tbody></table></div>
+        <div class="empty hidden" id="areaTableEmpty">Henüz yok.</div></div>
     </section>
 
     <!-- VERİ VE RAPORLAR -->
@@ -150,8 +157,9 @@
         <div class="card"><div class="card-head"><h3>Haber verisi</h3></div><div class="params" id="newsBox"></div><div class="small muted" id="newsErr"></div>
           <p class="muted small">Kaynaklar: Binance ve Binance TR (fiyat), <a href="https://www.gdeltproject.org" target="_blank" rel="noopener">The GDELT Project</a> (haber tonu, konular ve başlıklar), Yahoo Finance (borsa, dolar, altın, faiz), Alternative.me (korku ve açgözlülük endeksi), haber siteleri.</p></div>
       </div>
-      <div class="card"><div class="card-head"><h3>Dış kaynaklar</h3><span class="muted small">Kural kuran ve öğrenen botlar bunları da görür</span></div>
-        <div class="scroll"><table class="table" id="sourceTable"><thead><tr><th>Kaynak</th><th>Gün</th><th>İlk gün</th><th>Son gün</th></tr></thead><tbody></tbody></table></div></div>
+      <div class="card"><div class="card-head"><h3>Dış kaynaklar</h3><span class="muted small">Uzman ekibi bunları da görür</span></div>
+        <div class="scroll"><table class="table" id="sourceTable"><thead><tr><th>Kaynak</th><th>Gün</th><th>İlk gün</th><th>Son gün</th></tr></thead><tbody></tbody></table></div>
+        <div class="empty hidden" id="sourceTableEmpty">Henüz yok.</div></div>
       <div class="card"><div class="card-head"><h3>Raporlar</h3><div class="row"><button class="btn btn-ghost btn-sm" id="openLab">Klasörü aç</button><button class="btn btn-gold btn-sm" id="labZip">Claude için paket hazırla</button></div></div>
         <p class="muted">Günlük ve haftalık raporlar kendiliğinden yazılır. Okumak için birine tıkla. "Claude için paket hazırla" bütün ayrıntılı verileri tek dosyada toplar, sohbete sürükleyip incelememi isteyebilirsin.</p>
         <div id="reportList" class="chips"></div>

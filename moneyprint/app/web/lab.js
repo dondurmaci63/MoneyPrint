@@ -1,29 +1,30 @@
 "use strict";
-// 1.4 öğrenme ekranı. Yardımcılar ($, esc, nf, pct, cls, call, toast, show) app.js'te.
-const LAB_VIEWS = { train: renderTrain, compare: renderCompare, learn: renderLearn, exam: renderExam, data: renderData };
-const SERIES = ["#3987e5", "#d95926", "#199e70", "#c98500"];
-let lab = null, selBot = null, cmpSel = [], cmpColor = {}, cmpHover = null;
+// 1.4.4 ekranı. Yardımcılar ($, esc, nf, cls, call, toast, show, ts, TITLES) app.js'te.
+const LAB_VIEWS = { train: renderToday, compare: renderGrowth, learn: renderMistakes, exam: renderExam, data: renderData };
+const LAB_TITLES = { train: "Bugün", compare: "Gelişim", learn: "Hata defteri", exam: "Sınav", data: "Veri ve raporlar" };
+const SERIES = { sistem: ["Sistem", "#f6b13a"], btc: ["BTC al-bekle", "#3987e5"], sepet: ["Sepet", "#199e70"] };
+let lab = null, curveHover = null, diaryAll = false;
 
-const E = () => (lab && lab.ekran && lab.ekran.surum === 3 ? lab.ekran : null);  // eski sürümün ekranı gösterilmez
-const lbl = (k) => { const e = E().etiketler; return e.ad[k] || k; };
-const rule = ([n, op, x]) => `${E().etiketler.bilgi[n] || n} ${nf(x, 2).replace(/,?0+$/, "") || "0"} ${op === ">" ? "üstünde" : "altında"}`;
-const val = (k, v) => {
-  if (k === "al" || k === "sat") return v.map(rule).join("; ");
-  if (k === "uyeler") return v.map(botTitle).join("; ");
-  const m = E().etiketler.deger[k] || {};
-  let s = String(v);
-  if (typeof v === "boolean") s = v ? "True" : "False";
-  for (const c of [s, Number.isInteger(v) ? `${v}.0` : s]) if (m[c] !== undefined) return m[c];
-  return typeof v === "number" ? String(v).replace(".", ",") : s;
-};
-const p1 = (v) => (v == null ? "—" : `${v > 0 ? "+" : ""}${nf(v, 1)}%`);
-const signed = (v) => `<span class="${cls(v)}">${p1(v)}</span>`;
-const date = (ms) => new Date(ms).toLocaleDateString("tr-TR");
-const PARAM_ORDER = ["strategy_name", "interval", "coin_secim", "coin_k", "exposure", "max_pos", "cash_usdt", "market_filter", "stop_atr", "take_profit_atr", "trailing_atr", "vol_target", "max_dd_pct", "cooldown_candles"];
-const paramsOf = (p) => [...PARAM_ORDER.filter((k) => k in p), ...Object.keys(p).filter((k) => !PARAM_ORDER.includes(k) && k !== "random_seed")];
-const botTitle = (p) => p.uyeler ? `Takım: ${p.uyeler.map((q) => val("strategy_name", q.strategy_name)).join(" + ")}` : `${val("strategy_name", p.strategy_name)}, ${val("interval", p.interval)}, ${val("coin_secim", p.coin_secim)}`;
-const nTests = () => Object.keys(E().testler).length;
-const champStatus = (r) => (r.kasa ? (r.kasa.gecti ? ["win", "★ Güvenilir"] : ["", "Son sınavda kaldı"]) : r.tam ? ["lead", "▲ Hepsini geçti"] : ["try", "Aday"]);
+const E = () => (lab && lab.ekran && lab.ekran.surum === 4 ? lab.ekran : {});  // eski sürümün ekranı gösterilmez
+const p1 = (v, d = 1) => (v == null ? "—" : `${v > 0 ? "+" : ""}${nf(v, d)}%`);
+const signed = (v, d) => `<span class="${cls(v)}">${p1(v, d)}</span>`;
+const share = (v) => (v == null ? "—" : `%${nf(v, 0)}`);
+const date = (ms) => (ms == null || isNaN(ms) ? "—" : new Date(ms).toLocaleDateString("tr-TR", { timeZone: "UTC" }));
+const width = (v) => Math.min(100, Math.max(0, v || 0));
+const bar = (v, max = 100) => `<div class="share"><i style="width:${width((v / max) * 100)}%"></i></div>`;
+const range = (a, b) => (a == null || b == null ? "—" : `${p1(a)} ile ${p1(b)} arası`);
+const verdict = (ok, yes = "✓ Geçti", no = "✗ Kaldı") => (ok == null ? '<span class="muted">henüz yok</span>' : `<span class="${ok ? "pos" : "neg"}">${ok ? yes : no}</span>`);
+const none = (text = "Henüz yok.") => `<div class="empty">${text}</div>`;
+const kpi = (id, value, sub = "") => { $(`#${id}`).textContent = value; $(`#${id}Sub`).textContent = sub; };
+
+/** Tabloyu doldurur; satır yoksa tablo yerine "henüz yok" yazısı kalır. */
+function fill(id, rows, row) {
+  const list = rows || [];
+  $(`#${id} tbody`).innerHTML = list.map(row).join("");
+  $(`#${id}`).classList.toggle("hidden", !list.length);
+  $(`#${id}Empty`).classList.toggle("hidden", !!list.length);
+}
+const items = (id, list, empty = "Henüz yok.") => { $(`#${id}`).innerHTML = list && list.length ? list.map((t) => `<li>${esc(t)}</li>`).join("") : `<li class="muted">${empty}</li>`; };
 
 async function labPoll() {
   try { lab = await call("lab"); renderLab(); } catch (e) { console.error(e); }
@@ -32,183 +33,134 @@ async function labPoll() {
 
 function renderLab() {
   if (!lab) return;
-  const on = lab.acik, e = E();
-  const sw = $("#labSwitch");
+  const on = lab.acik, sw = $("#labSwitch");
   sw.classList.toggle("on", on); sw.setAttribute("aria-checked", String(on));
   $("#labDot").classList.toggle("on", lab.calisiyor);
   $("#labText").textContent = !on ? "Öğrenme kapalı" : lab.yanit_yok ? "Yanıt bekleniyor" : lab.calisiyor ? "Öğreniyor" : "Başlıyor";
   $$("#power button").forEach((b) => b.classList.toggle("on", b.dataset.v === lab.guc));
-  if (e && view in LAB_VIEWS) LAB_VIEWS[view](e);
-  else if (!e) $("#nowText").textContent = on ? "Öğrenme süreci başlıyor…" : "Öğrenme kapalı. Sağ üstteki anahtardan açabilirsin.";
+  if (view in LAB_VIEWS) LAB_VIEWS[view](E());
 }
 
-// ---------- eğitim ----------
-function renderTrain(e) {
-  const s = e.sezon, v = e.veri, w = e.is.is || "", ch = e.sampiyonlar, x = e.sinav;
-  const step = /^Sınav/.test(w) ? 2 : /^Tur/.test(w) ? 1 : /eri/.test(w) ? 0 : 1;
-  const items = [["Veri", v.coin ? `${nf((v.mum + v.kuresel.mum) / 1e6, 1)} milyon mum hazır` : "iniyor", v.coin > 0],
-    ["Eğitim", `tur ${s.no}: ${nf(s.sezonda, 0)} / ${nf(s.hedef, 0)}`, s.sezonda >= s.hedef],
-    ["Sınav", x ? `son sınavda ${x.gecen} ayar geçti` : "tur bitince", false],
-    ["Son sınav", e.kasa.acilis ? `${e.kasa.acilis} kez açıldı, ${e.kasa.gecen} geçti` : "kapalı, hiç açılmadı", e.kasa.gecen > 0]];
-  $("#steps").innerHTML = items.map(([a, b, ok], i) => `<li class="${i === step && lab.acik ? "now-step" : ok ? "ok" : ""}"><i class="n">${ok && i !== step ? "✓" : i + 1}</i><div><b>${a}</b><span>${esc(b)}</span></div></li>`).join("");
-  $("#nowText").textContent = lab.acik ? w : `Öğrenme kapalı. Sağ üstteki anahtardan açınca ${nf(s.sezonda, 0)}. ayardan sürer.`;
-  $("#nowEta").textContent = lab.acik && step === 1 && s.kalan_sn ? `sınava yaklaşık ${s.kalan_sn > 5400 ? nf(s.kalan_sn / 3600, 1) + " saat" : Math.max(1, Math.round(s.kalan_sn / 60)) + " dk"}` : "";
-  $("#nowBar").style.width = `${e.is.yuzde ?? (s.sezonda / s.hedef) * 100}%`;
+// ---------- bugün ----------
+const waitText = (b) => (b.dolar == null ? "Emin olmadığında dolarda bekler." : `Emin değilse dolarda bekler: şu an paranın %${nf(b.dolar, 0)} kadarı dolarda.`);
+function renderToday(e) {
+  const b = e.bugun || {}, w = e.is || {}, x = e.sinav || {}, k = e.karne || {};
+  $("#nowText").textContent = !lab.acik ? "Öğrenme kapalı. Sağ üstteki anahtardan açabilirsin." : w.is || "Öğrenme süreci başlıyor…";
+  const left = w.kalan_sn;
+  $("#nowEta").textContent = lab.acik && left ? `yaklaşık ${left > 5400 ? `${nf(left / 3600, 1)} saat` : `${Math.max(1, Math.round(left / 60))} dk`} kaldı` : "";
+  $("#nowBar").style.width = `${width(w.yuzde)}%`;
 
-  $("#kTrials").textContent = nf(s.deneme, 0);
-  $("#kTrialsSub").textContent = s.sn_deneme ? `dakikada ${nf(60 / s.sn_deneme, 0)} ayar, ${s.paralel} çekirdek` : "";
-  $("#kExams").textContent = nf(e.sinanan, 0);
-  $("#kExamsSub").textContent = e.sinav_sayisi ? `${e.sinav_sayisi} sınavda, her ayar bir kez` : "ilk sınav bu turdan sonra";
-  const lead = ch[0], good = ch.filter((r) => r.kasa && r.kasa.gecti);
-  $("#kLead").textContent = lead ? lead.ad : "—";
-  $("#kLeadSub").textContent = lead ? `${lead.not} / ${nTests()} testi geçti` : "";
-  $("#kWinner").textContent = good.length ? good[0].ad : "Henüz yok";
-  $("#kWinnerSub").textContent = good.length ? "bütün testleri ve son sınavı geçti" : `${nTests()} test ve son sınav gerekir`;
-  renderMethods(e);
-  $("#champHint").textContent = ch.length ? "Bütün sınavların en başarılıları. Ayrıntı için tıkla." : "";
-  $("#champTable tbody").innerHTML = ch.map((r, i) => {
-    const [c, n] = champStatus(r);
-    return `<tr data-id="${esc(r.id)}" class="${r.id === selBot ? "sel" : ""}"><td class="muted">${i + 1}</td><td><b>${esc(r.ad)}</b></td><td><span class="st ${c}">${n}</span></td><td>${r.not} / ${nTests()}</td><td><span class="${cls(r.fark)}">${r.fark > 0 ? "+" : ""}${nf(r.fark, 1)} puan</span></td><td>${signed(r.zaman.getiri_usd)}</td><td>%${nf(r.zaman.dusus, 1)}</td><td>${r.zaman.islem}</td><td><canvas data-i="${i}"></canvas></td></tr>`;
-  }).join("");
-  $$("#champTable canvas").forEach((c) => drawLine(c, ch[c.dataset.i].egri || [], { width: 1.5 }));
-  $("#champTable").classList.toggle("hidden", !ch.length);
-  $("#champEmpty").classList.toggle("hidden", !!ch.length);
-  renderBot(ch.find((r) => r.id === selBot), e);
-  const rounds = [...e.turlar].reverse();
-  $("#roundTable tbody").innerHTML = rounds.map((t) => `<tr><td>${t.no}</td><td>${nf(t.turda, 0)}</td><td>${nf(t.en_iyi ?? 0, 1)}</td><td><span class="${cls(t.fark)}">${t.fark > 0 ? "+" : ""}${nf(t.fark ?? 0, 1)} puan</span></td><td>${t.en_not} / ${nTests()}</td><td>${t.gecen}</td></tr>`).join("");
-  $("#roundTable").classList.toggle("hidden", !rounds.length);
-  $("#roundEmpty").classList.toggle("hidden", !!rounds.length);
+  kpi("kState", b.durum ? b.durum.ad : "Henüz yok", b.durum ? b.durum.anlat : "");
+  kpi("kDollar", share(b.dolar), "emin değilse dolarda bekler");
+  kpi("kLevel", x.seviye == null ? "Henüz yok" : `${x.seviye} / 5`, x.en_iyi == null ? "" : `şimdiye kadarki en iyi: ${x.en_iyi} / 5`);
+  kpi("kCrash", b.cokus == null ? "Henüz yok" : share(b.cokus), b.cokus == null ? "" : "BTC'nin 7 günde %10'dan çok düşmesi");
+
+  $("#todayDate").textContent = b.gun ? `${date(b.gun)} kapanışına göre` : "";
+  fill("shareTable", b.paylar, (r) => `<tr><td><b>${esc(String(r.coin || "").replace("_TRY", ""))}</b></td><td>${bar(r.pay)}<span class="small">${share(r.pay)}</span></td><td>${range(r.alt, r.ust)}</td></tr>`);
+  if (!(b.paylar || []).length && b.dolar === 100) $("#shareTableEmpty").textContent = "Şu an hiç coin yok, tamamı dolarda bekliyor.";
+  else $("#shareTableEmpty").textContent = "Henüz yok.";
+  items("why", b.neden);
+  $("#wait").textContent = waitText(b) + (b.fren == null ? "" : ` Hata freni sisteme yetkisinin %${nf(b.fren * 100, 0)} kadarını veriyor.`);
+  const experts = b.uzmanlar || [];
+  const top = Math.max(1, ...experts.map((u) => u.pay || 0));
+  $("#experts").innerHTML = experts.map((u) => `<div class="ev" title="${esc(u.ad)}"><span>${esc(u.ad)}</span>${bar(u.pay, top)}<b>${share(u.pay)}</b></div>`).join("") || none();
+
+  const need = k.gerek || 60, n = k.n || 0;
+  $("#cardHint").textContent = `${nf(n, 0)} / ${nf(need, 0)} gün${n < need ? ", karar için henüz erken" : ""}`;
+  $("#cardBar").style.width = `${width((n / need) * 100)}%`;
+  $("#cardBox").innerHTML = box("tahmin tuttu", share(k.isabet)) + box("hedef", share(k.hedef ?? 80)) + box("basit tahmine göre fark", p1(k.beceri)) + box("sistemin getirisi", p1(k.getiri)) + box("aynı günlerde BTC", p1(k.btc));
+  fill("cardTable", k.son, (r) => `<tr><td>${date(r.gun)}</td><td><b>${esc(String(r.coin || "").replace("_TRY", ""))}</b></td><td>${range(r.alt, r.ust)}</td><td>${signed(r.oldu)}</td><td>${verdict(r.tuttu, "✓ Tuttu", "✗ Tutmadı")}</td></tr>`);
 }
 
-let diaryAll = false;
-function renderMethods(e) {
-  const top = Math.max(...e.yontemler.map((m) => m.pay));
-  $("#methodTable tbody").innerHTML = e.yontemler.map((m) => `<tr><td title="${esc(m.aciklama)}"><b>${esc(m.etiket)}</b><div class="muted small">${esc(m.aciklama)}</div></td><td><div class="share"><i style="width:${(m.pay / top) * 100}%"></i></div><span class="small">%${nf(m.pay, 0)}</span></td><td>${nf(m.deneme, 0)}</td><td>${m.en_iyi == null ? "—" : nf(m.en_iyi, 1)}</td><td>${m.en_not == null ? "—" : `${m.en_not} / ${nTests()}`}</td></tr>`).join("");
-  const rows = e.gunce.slice(0, diaryAll ? 20 : 3);
-  $("#diary").innerHTML = rows.map((g) => `<div class="day"><b>Tur ${g.no}</b> <span class="muted small">${ts(g.ts * 1000)}</span><ul>${g.metin.map((t) => `<li>${esc(t)}</li>`).join("")}</ul></div>`).join("") || `<div class="empty">İlk tur bitince ne denendiği ve ne öğrenildiği burada yazar.</div>`;
-  $("#diaryMore").classList.toggle("hidden", e.gunce.length <= 3);
-  $("#diaryMore").textContent = diaryAll ? "Kısalt" : "Eski turlar";
+// ---------- gelişim ----------
+const DATA_STATE = { "yarıyor": "pos", "yaramıyor": "neg", "kararsız": "muted" };
+const count = (v) => (v == null ? "—" : nf(Array.isArray(v) ? v.length : v, 0));
+function renderGrowth(e) {
+  const g = e.nesil || {};
+  kpi("gNo", g.no == null ? "Henüz yok" : nf(g.no, 0));
+  kpi("gTried", count(g.denenen), g.sn_deneme ? `saniyede ${nf(1 / g.sn_deneme, g.sn_deneme < 0.1 ? 0 : 1)} aday` : "");
+  kpi("gIn", count(g.eklenen));
+  kpi("gOut", count(g.cikan));
+  drawCurves();
+  fill("teamTable", g.kadro, (r) => `<tr><td><b>${esc(r.ad)}</b></td><td>${esc(r.tur)}</td><td>${r.nesil == null ? "—" : nf(r.nesil, 0)}</td><td>${share(r.pay)}</td><td>${signed(r.katki)}</td></tr>`);
+  fill("dataTable", e.veri_karnesi, (r) => `<tr><td><b>${esc(r.ad)}</b><div class="muted small">${esc(r.anlat)}</div></td><td>${count(r.uzman)}</td><td>${signed(r.katki)}</td><td>${signed(r.olmasa)}</td><td>${signed(r.sinav)}</td><td><span class="${DATA_STATE[r.durum] || "muted"}">${esc(r.durum || "henüz yok")}</span></td></tr>`);
+  const points = (g.egri || []).filter((p) => p[1] != null);
+  const ok = drawChart($("#genChart"), [{ ad: "Puan", c: "#f6b13a", d: points }], (v) => `nesil ${nf(v, 0)}`, (v) => nf(v, 1));
+  $("#genChart").classList.toggle("hidden", !ok);
+  $("#genEmpty").classList.toggle("hidden", ok);
+  const days = [...(g.gunluk || [])].sort((a, b) => b.no - a.no);
+  const names = (t, list) => (list && list.length ? `<li>${t}: ${list.map(esc).join(", ")}</li>` : "");
+  $("#diary").innerHTML = days.slice(0, diaryAll ? 20 : 3).map((d) => `<div class="day"><b>Nesil ${nf(d.no, 0)}</b> <span class="muted small">${d.ts ? ts(d.ts) : ""}</span><ul><li>${count(d.denenen)} uzman denendi. Puan: ${nf(d.once, 1)} → ${nf(d.sonra, 1)}</li>${names("Ekibe giren", d.eklenen)}${names("Ekipten çıkan", d.cikan)}</ul></div>`).join("") || none("İlk nesil bitince burada görünür.");
+  $("#diaryMore").classList.toggle("hidden", days.length <= 3);
+  $("#diaryMore").textContent = diaryAll ? "Kısalt" : "Eski nesiller";
 }
 
-function renderBot(r, e) {
-  const box = $("#botCard");
-  box.classList.toggle("hidden", !r);
-  if (!r) return;
-  const li = (ok, t) => `<li><span class="${ok ? "yes" : "no"}">${ok ? "✓" : "✗"}</span> ${t}</li>`;
-  const k = r.kasa;
-  box.innerHTML = `<div class="card-head"><h3>${esc(r.ad)} <span class="muted small">${esc(botTitle(r.p))}</span></h3><button class="btn btn-ghost btn-sm" id="botClose">Kapat</button></div>
-    <div class="bot-cols"><div><h4>Ayarları</h4><div class="kv">${paramsOf(r.p).map((q) => `<span>${esc(lbl(q))}</span><span>${esc(val(q, r.p[q]))}</span>`).join("")}</div></div>
-    <div><h4>Testleri (tur ${r.tur})</h4><ul class="cond">${Object.entries(e.testler).map(([t, n]) => li(r.gecti[t], esc(n))).join("")}<li><span class="${k && k.gecti ? "yes" : "no"}">${k ? (k.gecti ? "✓" : "✗") : "○"}</span> Son sınav${k ? ` (puan ${nf(k.skor, 1)}, sınır ${nf(k.sinir, 1)})` : ", önce hepsini geçmeli"}</li></ul></div>
-    <div><h4>Sınav ayrıntısı</h4><div class="kv"><span>Dönem başına getiri ($)</span><span>${signed(r.zaman.getiri_usd)}</span><span>Kriz haftalarında</span><span>${signed(r.kriz.getiri_usd)}</span><span>Yeni coinlerde yıllık</span><span>${signed(r.coin.yillik_usd)}</span><span>Kârlı işlem</span><span>%${nf(r.zaman.kazanma, 0)}</span><span>Şans olma olasılığı</span><span>%${nf(r.sans_p * 100, 0)}</span><span>Dayandığı masraf</span><span>${r.basabas ? `${nf(r.basabas, 1)} kat` : "—"}</span></div></div></div>`;
-  $("#botClose").addEventListener("click", () => { selBot = null; renderLab(); });
+function drawCurves() {
+  const c = E().egriler || {};
+  const ser = Object.entries(SERIES).map(([k, [ad, color]]) => ({ ad, c: color, d: c[k] || [] })).filter((s) => s.d.length > 1);
+  $("#curveLegend").innerHTML = ser.map((s) => `<span><i style="background:${s.c}"></i>${s.ad} <b>${p1(s.d[s.d.length - 1][1])}</b></span>`).join("");
+  const ok = drawChart($("#curveChart"), ser, date, p1, $("#curveTip"), curveHover);
+  $("#curveChart").classList.toggle("hidden", !ok);
+  $("#curveEmpty").classList.toggle("hidden", ok);
 }
 
-// ---------- karşılaştır ----------
-const cmpRows = (e) => [...e.sampiyonlar.filter((r) => r.egri), ...Object.entries(e.kiyaslar).map(([k, v]) => ({ id: k, ad: k, egri: v }))];
-const last = (r) => r.egri[r.egri.length - 1][1];
-function fall(r) { let peak = 0, out = 0; for (const [, v] of r.egri) { const x = 1 + v / 100; peak = Math.max(peak, x); out = Math.max(out, 1 - x / peak); } return out * 100; }
-function renderCompare(e) {
-  const t = cmpRows(e);
-  cmpSel = cmpSel.filter((id) => t.some((r) => r.id === id));
-  if (!cmpSel.length && t.length) for (const r of [t[0], ...t.filter((q) => ["BTC al-bekle", "10 coinlik sepet"].includes(q.id))]) if (!cmpSel.includes(r.id)) pick(r.id);
-  $("#cmpChips").innerHTML = t.map((r) => `<button class="chip ${cmpSel.includes(r.id) ? "on" : ""}" data-id="${esc(r.id)}">${esc(r.ad)}</button>`).join("");
-  const rows = cmpSel.map((id) => t.find((r) => r.id === id));
-  $("#cmpLegend").innerHTML = rows.map((r) => `<span><i style="background:${cmpColor[r.id]}"></i>${esc(r.ad)} <b>${p1(last(r))}</b></span>`).join("");
-  const ok = drawMulti($("#cmpChart"), rows);
-  $("#cmpChartEmpty").classList.toggle("hidden", ok);
-  const line = (n, f) => `<tr><td>${n}</td>${rows.map((r) => `<td>${f(r)}</td>`).join("")}</tr>`;
-  let html = `<thead><tr><th></th>${rows.map((r) => `<th>${esc(r.ad)}</th>`).join("")}</tr></thead><tbody>`;
-  html += line("Mayıs 2025'ten beri ($)", (r) => signed(last(r))) + line("Bu dönemde en büyük düşüş", (r) => `%${nf(fall(r), 1)}`) + line("Geçtiği test", (r) => (r.p ? `${r.not} / ${nTests()}` : "—")) + line("Yeni coinlerde yıllık ($)", (r) => (r.p ? signed(r.coin.yillik_usd) : "—")) + line("Kriz haftalarında ($)", (r) => (r.p ? signed(r.kriz.getiri_usd) : "—"));
-  const keys = [...new Set(rows.flatMap((r) => (r.p ? paramsOf(r.p) : [])))];
-  for (const k of keys) {
-    const vs = rows.filter((r) => r.p).map((r) => (k in r.p ? val(k, r.p[k]) : "—"));
-    const diff = new Set(vs).size > 1;
-    html += `<tr><td>${esc(lbl(k))}</td>${rows.map((r) => `<td class="${diff && r.p ? "diff" : ""}">${r.p && k in r.p ? esc(val(k, r.p[k])) : "—"}</td>`).join("")}</tr>`;
-  }
-  $("#cmpGrid").innerHTML = html + "</tbody>";
-}
-function pick(id) {
-  if (cmpSel.includes(id)) { cmpSel = cmpSel.filter((x) => x !== id); delete cmpColor[id]; return; }
-  if (cmpSel.length >= 4) { toast("En çok 4 seçim yapabilirsin."); return; }
-  cmpColor[id] = SERIES.find((c) => !cmpSel.some((x) => cmpColor[x] === c));  // renk bota bağlı kalır, sıraya değil
-  cmpSel.push(id);
-}
-function drawMulti(cv, rows) {
+/** Çizgi grafik. Çizecek veri yoksa false döner; gizli sayfada çizmez. */
+function drawChart(cv, ser, fx, fy, tip, hover) {
+  if (tip) tip.classList.add("hidden");
+  ser = ser.filter((s) => s.d.length > 1);
+  if (!ser.length) return false;
+  cv.classList.remove("hidden");
   const w = cv.clientWidth, h = cv.clientHeight, dpr = window.devicePixelRatio || 1;
   if (!w) return true;
   cv.width = w * dpr; cv.height = h * dpr;
   const g = cv.getContext("2d"); g.scale(dpr, dpr); g.clearRect(0, 0, w, h);
-  const ser = rows.map((r) => ({ c: cmpColor[r.id], n: r.ad, d: r.egri })).filter((s) => s.d.length > 1);
-  if (!ser.length) return false;
-  const all = ser.flatMap((s) => s.d);
-  const t0 = Math.min(...all.map((d) => d[0])), t1 = Math.max(...all.map((d) => d[0]), t0 + 1);
-  let lo = Math.min(0, ...all.map((d) => d[1])), hi = Math.max(0, ...all.map((d) => d[1]));
-  const m = Math.max((hi - lo) * 0.08, 0.1); lo -= m; hi += m;
-  const X = (t) => 52 + ((t - t0) / (t1 - t0)) * (w - 64), Y = (v) => 10 + (1 - (v - lo) / (hi - lo)) * (h - 36);
+  let t0 = Infinity, t1 = -Infinity, lo = Infinity, hi = -Infinity;
+  for (const s of ser) for (const [t, v] of s.d) { t0 = Math.min(t0, t); t1 = Math.max(t1, t); lo = Math.min(lo, v); hi = Math.max(hi, v); }
+  const m = Math.max((hi - lo) * 0.08, 0.1); lo -= m; hi += m; t1 = Math.max(t1, t0 + 1);
+  const X = (t) => 56 + ((t - t0) / (t1 - t0)) * (w - 68), Y = (v) => 10 + (1 - (v - lo) / (hi - lo)) * (h - 36);
   g.font = "11px Segoe UI, sans-serif"; g.lineWidth = 1;
   for (let i = 0; i <= 4; i++) {
     const v = lo + (i / 4) * (hi - lo);
-    g.strokeStyle = "rgba(133,146,176,.13)"; g.beginPath(); g.moveTo(52, Y(v)); g.lineTo(w - 12, Y(v)); g.stroke();
-    g.fillStyle = "#8592b0"; g.textAlign = "right"; g.fillText(`${nf(v, 1)}%`, 46, Y(v) + 4);
+    g.strokeStyle = "rgba(133,146,176,.13)"; g.beginPath(); g.moveTo(56, Y(v)); g.lineTo(w - 12, Y(v)); g.stroke();
+    g.fillStyle = "#8592b0"; g.textAlign = "right"; g.fillText(fy(v), 50, Y(v) + 4);
   }
-  g.strokeStyle = "rgba(133,146,176,.5)"; g.beginPath(); g.moveTo(52, Y(0)); g.lineTo(w - 12, Y(0)); g.stroke();
-  const f = (t) => (t1 - t0 < 3 * 864e5 ? ts(t) : date(t));
-  g.textAlign = "left"; g.fillText(f(t0), 52, h - 6); g.textAlign = "right"; g.fillText(f(t1), w - 12, h - 6);
+  g.textAlign = "left"; g.fillText(fx(t0), 56, h - 6); g.textAlign = "right"; g.fillText(fx(t1), w - 12, h - 6);
   for (const s of ser) {
     g.strokeStyle = s.c; g.lineWidth = 2; g.lineJoin = "round"; g.beginPath();
     s.d.forEach(([t, v], i) => (i ? g.lineTo(X(t), Y(v)) : g.moveTo(X(t), Y(v)))); g.stroke();
   }
-  const tip = $("#cmpTip");
-  if (cmpHover == null || cmpHover < 52 || cmpHover > w - 12) { tip.classList.add("hidden"); return true; }
-  const raw = t0 + ((cmpHover - 52) / (w - 64)) * (t1 - t0);
-  const th = all.reduce((a, d) => (Math.abs(d[0] - raw) < Math.abs(a - raw) ? d[0] : a), all[0][0]);  // en yakın ölçüme otur
+  if (!tip || hover == null || hover < 56 || hover > w - 12) return true;
+  const raw = t0 + ((hover - 56) / (w - 68)) * (t1 - t0);
+  const th = ser[0].d.reduce((a, d) => (Math.abs(d[0] - raw) < Math.abs(a - raw) ? d[0] : a), ser[0].d[0][0]);  // en yakın ölçüme otur
   const hx = X(th);
   g.strokeStyle = "rgba(232,237,247,.35)"; g.lineWidth = 1; g.beginPath(); g.moveTo(hx, 10); g.lineTo(hx, h - 26); g.stroke();
-  const lines = ser.map((s) => {
-    const past = s.d.filter((d) => d[0] <= th), d = past[past.length - 1];
-    if (!d) return "";
-    g.fillStyle = "#0e1629"; g.beginPath(); g.arc(hx, Y(d[1]), 6, 0, 7); g.fill();
-    g.fillStyle = s.c; g.beginPath(); g.arc(hx, Y(d[1]), 4, 0, 7); g.fill();
-    return `<div><i style="display:inline-block;width:10px;height:3px;background:${s.c};margin-right:6px;vertical-align:middle"></i>${esc(s.n)} <b>${p1(d[1])}</b></div>`;
-  });
-  tip.innerHTML = `<div class="muted">${ts(th)}</div>${lines.join("")}`;
+  tip.innerHTML = `<div class="muted">${fx(th)}</div>` + ser.map((s) => {
+    const d = s.d.findLast((p) => p[0] <= th);
+    return d ? `<div><i style="background:${s.c}"></i>${s.ad} <b>${fy(d[1])}</b></div>` : "";
+  }).join("");
   tip.classList.remove("hidden");
   tip.style.left = hx > w / 2 ? "auto" : `${hx + 14}px`; tip.style.right = hx > w / 2 ? `${w - hx + 14}px` : "auto";
   return true;
 }
 
-// ---------- ne öğrendik ----------
-function groupTable(rows, title) {
-  if (!rows || !rows.length) return `<div class="empty">İlk sınavdan sonra dolar.</div>`;
-  return `<table class="table"><thead><tr><th>${title}</th><th>İşlem</th><th>Kârlı</th><th>Ortalama</th></tr></thead><tbody>${rows.map((r) => `<tr><td><b>${esc(r.ad.replace("_TRY", ""))}</b></td><td>${nf(r.islem, 0)}</td><td>%${nf(r.basari, 0)}</td><td>${signed(r.ortalama)}</td></tr>`).join("")}</tbody></table>`;
-}
-function renderLearn(e) {
-  const d = e.dersler, g = d.gruplar;
-  $("#lessonNotes").innerHTML = d.notlar.map((n) => `<li>${esc(n)}</li>`).join("");
-  const hi = Math.max(40, ...d.ayarlar.flatMap((a) => a.degerler.map((v) => v.pay)));
-  $("#effects").innerHTML = d.ayarlar.slice(0, 14).map((a) => `<div class="effect"><h4>${esc(a.etiket)}<span>${a.az ? "az deneme" : `fark ${nf(a.etki, 0)} puan`}</span></h4>${(a.degerler.length > 8 ? [...a.degerler.slice(0, 4), ...a.degerler.slice(-4)] : a.degerler).map((v) => `<div class="ev" title="${v.n} deneme"><span>${esc(v.etiket)}</span><div class="dot-track"><u style="left:${(20 / hi) * 100}%"></u><i style="left:${(v.pay / hi) * 100}%"></i></div><b>%${nf(v.pay, 0)}</b></div>`).join("")}</div>`).join("") || `<div class="empty">Yeterli deneme birikince görünür.</div>`;
-  $("#gMarket").innerHTML = groupTable([...(g.piyasa || []), ...(g.yil || [])], "Dönem");
-  const c = g.coin || [];
-  $("#gCoin").innerHTML = groupTable(c.length > 12 ? [...c.slice(0, 6), ...c.slice(-6)] : c, c.length > 12 ? "En iyi 6 ve en zayıf 6" : "Coin");
-  $("#gExit").innerHTML = groupTable(g.cikis, "Çıkış nedeni");
-  const t = (x) => `<span class="${Math.abs(x) >= 2 ? "yes" : "muted"}">${nf(x, 1)}</span>`;
-  $("#gNews").innerHTML = d.haber.length ? `<table class="table"><thead><tr><th>Olay</th><th>Kaç kez</th><th>Ortalama</th><th title="2'nin altı kanıt sayılmaz">Kanıt gücü</th></tr></thead><tbody>${d.haber.map((r) => `<tr><td><b>${esc(r.durum)}</b></td><td>${r.gun}</td><td>${signed(r.ort_7gun)}</td><td>${r.t ? t(r.t) : "—"}</td></tr>`).join("")}</tbody></table>` : `<div class="empty">Haber geçmişi inince dolar.</div>`;
-  const w = d.kelimeler || {};
-  $("#gWords").innerHTML = w.liste && w.liste.length ? `<p class="muted small">${nf(w.baslik, 0)} başlıkta ${nf(w.kelime, 0)} kelime incelendi. Bu kadar kelimeden bazıları şansla öne çıkar, bu yüzden kanıt gücü en az ${nf(w.sinir, 1)} olmalı: ${w.kesin ? `<b>${w.kesin} kelime geçti.</b>` : "<b>henüz geçen yok.</b>"}</p><table class="table"><thead><tr><th>Kelime</th><th>Kaç kez</th><th>Ortalama</th><th>Kanıt gücü</th></tr></thead><tbody>${w.liste.map((r) => `<tr><td><b>${esc(r.durum)}</b></td><td>${r.gun}</td><td>${signed(r.ort_7gun)}</td><td><span class="${Math.abs(r.t) >= w.sinir ? "yes" : "muted"}">${nf(r.t, 1)}</span></td></tr>`).join("")}</tbody></table>` : `<div class="empty">Geçmiş başlıklar indikçe dolar.</div>`;
+// ---------- hata defteri ----------
+function renderMistakes(e) {
+  $("#waitNote").textContent = waitText(e.bugun || {});
+  fill("errorTable", e.hatalar, (r) => `<tr><td><b>${esc(r.ad)}</b><div class="muted small">${esc(r.anlat)}</div></td><td>${r.gun == null ? "—" : nf(r.gun, 0)}</td><td>${signed(r.ilk, 2)}</td><td>${signed(r.sonra, 2)}</td><td>${r.fren == null ? "—" : share(r.fren * 100)}</td><td class="wide">${esc(r.ders || "henüz yok")}</td></tr>`);
+  items("lessons", e.dersler);
 }
 
 // ---------- sınav ----------
-const TEST_INFO = { zaman: "Yeri ve uzunluğu her sınavda kurayla değişen dört dönemde BTC'yi ve sepeti geçmeli, yükselişten de en az çeyrek pay almalı.", coin: "Hiç görmediği coinlerde de sepetten iyi olmalı.", masraf: "Komisyon ve fiyat kayması iki katına çıksa da kârda kalmalı.", kriz: "Mart 2020 gibi çöküşlerde sepetin yarısından az kaybetmeli.", zar: "Zar atan 30 botun %95'inden iyi olmalı.", komsu: "Ayarı biraz değişince bozulmamalı.", sans: "BTC'nin kendi kazancı çıkarılınca, sınava giren bütün ayarlar hesaba katılınca başarısı şansla açıklanamamalı." };
 function renderExam(e) {
-  $("#testList").innerHTML = Object.entries(e.testler).map(([k, n]) => `<div><b>${esc(n)}</b>${TEST_INFO[k] || ""}</div>`).join("") + `<div class="vault"><b>🔒 Son sınav</b>2018-2019 dönemi hiç kullanılmadı. Yalnızca hepsini geçen ayar, bir kez girer; her açılışta sınır yükselir.</div>`;
-  const x = e.sinav;
-  $("#examTitle").textContent = x ? `Sınav ${x.no} sonuçları` : "Sınav sonuçları";
-  $("#examHint").textContent = x ? `${x.adaylar.length} aday, toplam ${nf(x.deneme, 0)} deneme arasından` : "";
-  $("#examNote").innerHTML = !x ? "İlk sınav bu tur bitince kendiliğinden yapılır." : `Kurayla çıkan dönemler: ${x.pencereler.map(([m, a, b]) => `${date(a)} - ${date(b)}${m === "kuresel" ? " (küresel)" : ""}`).join(", ")}. ` + (x.gecen ? `<b>${x.gecen} ayar bütün testleri geçti, son sınavı geçen ${x.kasadan}.</b>` : "<b>Hiçbir ayar bütün testleri geçemedi.</b> Eğitim yeni turla sürüyor.") + (x.pbo != null ? ` Eğitimde en iyi görünenin aslında ortalamanın altında kalma olasılığı %${nf(x.pbo * 100, 0)}.` : "");
-  const tests = Object.keys(e.testler);
-  $("#examTable thead").innerHTML = x ? `<tr><th>Ayar</th>${tests.map((k) => `<th>${esc(e.testler[k])}</th>`).join("")}<th title="Dört dönemin ortalaması">Dönem getirisi ($)</th><th>Düşüş</th><th>İşlem</th></tr>` : "";
-  $("#examTable tbody").innerHTML = x ? x.adaylar.slice(0, 20).map((r) => `<tr><td title="${esc(botTitle(r.p))}"><b>${esc(r.ad)}</b></td>${tests.map((k) => `<td><span class="${r.gecti[k] ? "yes" : "no"}">${r.gecti[k] ? "✓" : "✗"}</span></td>`).join("")}<td>${signed(r.zaman.getiri_usd)}</td><td>%${nf(r.zaman.dusus, 1)}</td><td>${r.zaman.islem}</td></tr>`).join("") + Object.entries(x.kiyas).map(([k, v]) => `<tr class="muted"><td>${esc(k)}</td><td colspan="${tests.length}">kıyas</td><td>${signed(v.getiri_usd)}</td><td>%${nf(v.dusus, 1)}</td><td>—</td></tr>`).join("") : "";
-  $("#topTable tbody").innerHTML = e.sezon.en_iyi.map((r) => `<tr><td><b>${esc(botTitle(r.p))}</b></td><td>${nf(r.skor, 1)}</td><td>${signed(r.yillik_usd)}</td><td>%${nf(r.dusus, 1)}</td><td>${signed(r.dusen_piyasa)}</td><td>${r.islem}</td></tr>`).join("");
+  const x = e.sinav || {}, steps = x.basamaklar || [], k = e.kasa;
+  $("#examHint").textContent = [x.seviye == null ? "" : `seviye ${x.seviye} / 5`, x.sayi ? `${nf(x.sayi, 0)} kez sınandı` : "", x.ts ? `son sınav ${ts(x.ts)}` : ""].filter(Boolean).join(" · ");
+  $("#levels").innerHTML = [1, 2, 3, 4, 5].map((no) => {
+    const s = steps.find((q) => q.no === no) || {};
+    return `<li class="${s.gecti ? "ok" : s.gecti === false ? "fail" : ""}"><i>${s.gecti ? "✓" : no}</i><div><b>${esc(s.ad || `${no}. basamak`)}</b><span>${verdict(s.gecti)}</span></div></li>`;
+  }).join("");
+  $("#vault").innerHTML = `<b>Saklı son sınav:</b> ${!k ? "henüz yok" : `${k.acildi ? verdict(k.gecti, "✓ açıldı, geçti", "✗ açıldı, kaldı") : "kapalı, henüz açılmadı"}. ${esc(k.metin)}`}`;
+  $("#steps").innerHTML = steps.map((s) => `<div class="card"><div class="card-head"><h3>${s.no}. ${esc(s.ad)}</h3>${verdict(s.gecti)}</div><div class="tests">${(s.testler || []).map((t) => `<div class="${t.gecti ? "ok" : t.gecti === false ? "fail" : ""}"><b>${t.gecti ? "✓" : t.gecti === false ? "✗" : "○"} ${esc(t.ad)}</b>${esc(t.anlat)}<span class="small">Sonuç: <b>${esc(t.deger ?? "—")}</b> · Gereken: ${esc(t.esik ?? "—")}</span></div>`).join("") || none()}</div></div>`).join("") || `<div class="card">${none("İlk sınav yapılınca testler burada görünür.")}</div>`;
+  fill("areaTable", e.alanlar, (r) => `<tr><td><b>${esc(r.ad)}</b><div class="muted small">${esc(r.anlat)}</div></td><td>${signed(r.sistem)}</td><td>${signed(r.btc)}</td><td>${signed(r.sepet)}</td><td>${verdict(r.gecti)}</td></tr>`);
 }
 
 // ---------- veri ve raporlar ----------
@@ -232,21 +184,25 @@ function md(text) {
   return out + (table ? "</tbody></table></div>" : "") + (list ? "</ul>" : "");
 }
 const box = (n, v) => `<div class="param"><b>${v}</b><span>${n}</span></div>`;
+const day = (s) => (s ? date(Date.parse(s)) : "—");
 function renderData(e) {
-  const v = e.veri, h = e.haber;
-  $("#dataBox").innerHTML = box("TRY coini", nf(v.coin, 0)) + box("küresel coin", nf(v.kuresel.coin, 0)) + box("saatlik mum", nf(v.mum + v.kuresel.mum, 0)) + box("tamlık", `%${nf(v.tamlik, 2)}`) + box("listeden kalkan coin", nf(v.listeden_kalkan, 0)) + box("eksik saat", nf(v.eksik_saat, 0)) + box("ani sıçrama", nf(v.ani_sicrama, 0)) + box("başlangıç", v.kuresel.ilk || v.ilk ? date(Date.parse(v.kuresel.ilk || v.ilk)) : "—") + box("son gün", v.son ? date(Date.parse(v.son)) : "—") + box("diskteki yer", `${nf(v.boyut / 1048576, 0)} MB`);
-  $("#newsBox").innerHTML = box("gün haber tonu", nf(h.gecmis_gun, 0)) + box("gün korku endeksi", nf(h.korku_gun, 0)) + box("gün fonlama oranı", nf(h.fonlama_gun, 0)) + box("haber başlığı", nf(h.gecmis_baslik, 0)) + box("başlığı inen hafta", `${nf(h.gecmis_hafta, 0)} / ${nf(h.gecmis_hedef, 0)}`) + (h.ilk ? box("haber başlangıcı", date(Date.parse(h.ilk))) + box("haber son gün", date(Date.parse(h.son))) : "");
-  $("#sourceTable tbody").innerHTML = e.kaynaklar.map((k) => `<tr><td><b>${esc(k.baslik)}</b></td><td>${nf(k.gun, 0)}</td><td>${k.ilk ? date(Date.parse(k.ilk)) : "—"}</td><td>${k.son ? date(Date.parse(k.son)) : k.hata ? `<span class="muted">${esc(k.hata)}, yeniden denenecek</span>` : "sırada"}</td></tr>`).join("");
+  const v = e.veri || {}, w = v.kuresel || {}, h = e.haber || {};
+  const sum = (a, b) => (a == null && b == null ? null : (a || 0) + (b || 0));
+  $("#dataBox").innerHTML = box("TRY coini", nf(v.coin, 0)) + box("küresel coin", nf(w.coin, 0)) + box("saatlik mum", nf(sum(v.mum, w.mum), 0)) + box("tamlık", v.tamlik == null ? "—" : `%${nf(v.tamlik, 2)}`) + box("listeden kalkan coin", nf(v.listeden_kalkan, 0)) + box("eksik saat", nf(v.eksik_saat, 0)) + box("ani sıçrama", nf(v.ani_sicrama, 0)) + box("başlangıç", day(w.ilk || v.ilk)) + box("son gün", day(v.son)) + box("diskteki yer", v.boyut == null ? "—" : `${nf(v.boyut / 1048576, 0)} MB`);
+  $("#newsBox").innerHTML = box("gün haber tonu", nf(h.gecmis_gun, 0)) + box("gün korku endeksi", nf(h.korku_gun, 0)) + box("gün fonlama oranı", nf(h.fonlama_gun, 0)) + box("haber başlığı", nf(h.gecmis_baslik, 0)) + box("başlığı inen hafta", `${nf(h.gecmis_hafta, 0)} / ${nf(h.gecmis_hedef, 0)}`) + (h.ilk ? box("haber başlangıcı", day(h.ilk)) + box("haber son gün", day(h.son)) : "");
+  fill("sourceTable", e.kaynaklar, (k) => `<tr><td><b>${esc(k.baslik)}</b></td><td>${nf(k.gun, 0)}</td><td>${day(k.ilk)}</td><td>${k.son ? day(k.son) : k.hata ? `<span class="muted">${esc(k.hata)}, yeniden denenecek</span>` : "sırada"}</td></tr>`);
   const wait = Math.max(1, Math.ceil(((h.tekrar || 0) - Date.now() / 1000) / 60));
-  $("#newsErr").textContent = h.hata ? `Haber tonu kaynağı (GDELT) şu an ${h.hata === "yoğun" ? "yoğun" : "yanıt vermiyor"}. Yaklaşık ${wait} dakika sonra kendiliğinden yeniden denenecek, öğrenme bu sırada sürüyor.` : h.gecmis_gun ? "" : "Haber tonu geçmişi birazdan inecek.";
-  $("#reportList").innerHTML = e.raporlar.map((r) => `<button class="chip ${r === openReport ? "on" : ""}" data-r="${esc(r)}">${esc(r.replace("haftalik/", "Haftalık ").replace("gunluk/", "Günlük ").replace(".md", ""))}</button>`).join("") || `<span class="muted">İlk rapor 200 denemeden sonra yazılır.</span>`;
+  $("#newsErr").textContent = h.hata ? `Haber tonu kaynağı (GDELT) şu an ${h.hata === "yoğun" ? "yoğun" : "yanıt vermiyor"}. Yaklaşık ${wait} dakika sonra kendiliğinden yeniden denenecek, öğrenme bu sırada sürüyor.` : h.gecmis_gun || !e.haber ? "" : "Haber tonu geçmişi birazdan inecek.";
+  $("#reportList").innerHTML = (e.raporlar || []).map((r) => `<button class="chip ${r === openReport ? "on" : ""}" data-r="${esc(r)}">${esc(r.replace("haftalik/", "Haftalık ").replace("gunluk/", "Günlük ").replace(".md", ""))}</button>`).join("") || `<span class="muted">Henüz rapor yok.</span>`;
   const ns = h.liste || [], up = ns.filter((n) => n.score > 0.1).length, down = ns.filter((n) => n.score < -0.1).length;
   $("#newsMood").textContent = ns.length ? `Son ${ns.length} haber: ${up} olumlu, ${down} olumsuz, ${ns.length - up - down} nötr` : "";
-  $("#labNews").innerHTML = (h.liste || []).slice(0, 15).map((n) => `<div class="li"><div class="li-main"><div class="li-title">${safeUrl(n.url) ? `<a href="${esc(safeUrl(n.url))}" target="_blank" rel="noopener">${esc(n.title)}</a>` : esc(n.title)}</div><div class="li-sub">${esc(n.source)}, ${ago(n.published)}</div></div><span class="senti ${n.score > 0.1 ? "p" : n.score < -0.1 ? "n" : "z"}">${n.score > 0.1 ? "olumlu" : n.score < -0.1 ? "olumsuz" : "nötr"}</span></div>`).join("") || `<div class="empty">Haberler toplanıyor.</div>`;
+  $("#labNews").innerHTML = ns.slice(0, 15).map((n) => `<div class="li"><div class="li-main"><div class="li-title">${safeUrl(n.url) ? `<a href="${esc(safeUrl(n.url))}" target="_blank" rel="noopener">${esc(n.title)}</a>` : esc(n.title)}</div><div class="li-sub">${esc(n.source)}, ${ago(n.published)}</div></div><span class="senti ${n.score > 0.1 ? "p" : n.score < -0.1 ? "n" : "z"}">${n.score > 0.1 ? "olumlu" : n.score < -0.1 ? "olumsuz" : "nötr"}</span></div>`).join("") || `<div class="empty">Haberler toplanıyor.</div>`;
   if (settings) { $("#labFolder").textContent = settings.folder; $("#labAuto").checked = !!settings.settings.autostart; }
 }
 
 function initLab() {
+  Object.assign(TITLES, LAB_TITLES);  // başlıklar app.js'teki eski adların yerine geçer
+  $("#viewTitle").textContent = TITLES[view];
   const act = (fn) => async (ev) => { try { await fn(ev); } catch (e) { toast(e.message, true); } };
   $("#labSwitch").addEventListener("click", act(async () => {
     const b = $("#labSwitch"), on = !(lab && lab.acik);
@@ -254,11 +210,9 @@ function initLab() {
     try { await call("lab_on", on); toast(on ? "Öğrenme açıldı." : "Öğrenme durdu, kaldığı yerden devam eder."); await labPoll(); } finally { b.disabled = false; }
   }));
   $("#power").addEventListener("click", act(async (e) => { const v = e.target.dataset.v; if (v) { await call("lab_power", v); await labPoll(); } }));
-  $("#champTable").addEventListener("click", (e) => { const r = e.target.closest("tr[data-id]"); if (r) { selBot = selBot === r.dataset.id ? null : r.dataset.id; renderLab(); if (selBot) $("#botCard").scrollIntoView({ block: "nearest" }); } });
   $("#diaryMore").addEventListener("click", () => { diaryAll = !diaryAll; renderLab(); });
-  $("#cmpChips").addEventListener("click", (e) => { if (e.target.dataset.id) { pick(e.target.dataset.id); renderLab(); } });
-  $("#cmpChart").addEventListener("mousemove", (e) => { cmpHover = e.offsetX; if (E()) drawMulti($("#cmpChart"), cmpSel.map((id) => cmpRows(E()).find((r) => r.id === id)).filter(Boolean)); });
-  $("#cmpChart").addEventListener("mouseleave", () => { cmpHover = null; $("#cmpTip").classList.add("hidden"); renderLab(); });
+  $("#curveChart").addEventListener("mousemove", (e) => { curveHover = e.offsetX; drawCurves(); });
+  $("#curveChart").addEventListener("mouseleave", () => { curveHover = null; drawCurves(); });
   $("#openLab").addEventListener("click", act(() => call("open_folder", "reports")));
   $("#reportList").addEventListener("click", act(async (e) => {
     const r = e.target.dataset.r;
