@@ -109,11 +109,15 @@
         <div class="kpi"><div class="kpi-label">Ekibe giren</div><div class="kpi-value" id="gIn">—</div><div class="kpi-sub" id="gInSub"></div></div>
         <div class="kpi"><div class="kpi-label">Ekipten çıkan</div><div class="kpi-value" id="gOut">—</div><div class="kpi-sub" id="gOutSub"></div></div>
       </div>
+      <div class="card"><div class="card-head"><h3>Canlı kıyas</h3><span class="muted small" id="raceHint"></span></div>
+        <div class="scroll"><table class="table" id="raceTable"><thead><tr><th>Yarışmacı</th><th>Getiri</th><th>En büyük düşüş</th><th>BTC artarken günlük</th><th>BTC düşerken günlük</th><th>Ana karardan fark</th><th>Kanıt gücü</th></tr></thead><tbody></tbody></table></div>
+        <div class="empty hidden" id="raceTableEmpty">İlk karar yazılınca burada görünür.</div>
+        <p class="muted small" id="raceNote"></p></div>
       <div class="card"><div class="card-head"><h3>Öğrenen botlar</h3><span class="muted small" id="learnHint"></span></div>
         <div class="params" id="learnBox"></div>
-        <div class="scroll"><table class="table" id="yearTable"><thead><tr><th>Yıl</th><th>Öğrenmeyen sistem</th><th>Öğrenen sistem</th><th>Fark</th><th>BTC</th><th>Sepet</th><th>En büyük düşüş</th></tr></thead><tbody></tbody></table></div>
+        <div class="scroll"><table class="table" id="yearTable"><thead><tr><th>Yıl</th><th>Sistem</th><th>Öğrenen botlar</th><th>Trend topluluğu</th><th>Üçünün ortalaması</th><th>BTC</th><th>Sepet</th><th>En büyük düşüş</th></tr></thead><tbody></tbody></table></div>
         <div class="empty hidden" id="yearTableEmpty">Botlar geçmişi yaşayınca burada görünür.</div>
-        <p class="muted small">Botlar her yeni günü yaşadıkça öğrenir. Geçmiş kararlar sonradan değişmez, bu yüzden bilgisayar açık kaldıkça geçmiş yıllar iyileşmez; gelişme yeni günlerde görünür. "Sınav" yazan yıllar tasarımda kullanılmadı. 2018-05 ile 2019-06 arası son sınav için saklıdır, tabloda yoktur.</p></div>
+        <p class="muted small">Botlar her yeni günü yaşadıkça öğrenir. Geçmiş kararlar sonradan değişmez, bu yüzden bilgisayar açık kaldıkça geçmiş yıllar iyileşmez; gelişme yeni günlerde görünür. "Sınav" yazan yıllar uzman seçiminde kullanılmadı. 2018-05 ile 2019-06 arası son sınav için saklıdır, tabloda yoktur.</p></div>
       <div class="card"><div class="card-head"><h3>Sistem, BTC ve sepet</h3><span class="muted small">Başlangıca göre yüzde</span></div>
         <div class="legend" id="curveLegend"></div>
         <div class="chart-wrap"><canvas id="curveChart"></canvas><div class="tip hidden" id="curveTip"></div></div>
@@ -141,7 +145,7 @@
         <div class="empty hidden" id="errorTableEmpty">Henüz yok.</div>
         <p class="muted small">Yetki: sistem o durumda hata yaptıkça kendini kısar. %100 tam yetki, %0 hiç alım yapma.</p></div>
       <div class="card"><div class="card-head"><h3>Ders defteri</h3><span class="muted small" id="bookHint"></span></div>
-        <p class="muted small">Sistem dersleri kendi hatalarından çıkarır. Fayda, ders öğrenildikten sonraki günlerde ölçülür; tutmayan ders bırakılır.</p>
+        <p class="muted small">Sistem dersleri kendi hatalarından çıkarır. Fayda, ders öğrenildikten sonraki günlerde ölçülür; tutmayan ders bırakılır. Dersler gölgedeki öğrenen botların payını etkiler.</p>
         <div class="scroll"><table class="table" id="bookTable"><thead><tr><th>Ders</th><th>Öğrenildi</th><th>Sonraki gün</th><th>Fayda (puan)</th><th>Gücü</th><th>Durum</th></tr></thead><tbody></tbody></table></div>
         <div class="empty hidden" id="bookTableEmpty">Henüz yok.</div>
         <button class="btn btn-ghost btn-sm hidden" id="bookMore">Hepsini göster</button></div>

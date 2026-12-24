@@ -25,6 +25,8 @@ RISK = 2.0  # fayda = r - RISK * r²: oynak kazanç daha az sayılır
 BAR = 2.0, 1.0  # adayın iki eğitim dönemindeki en az kanıt gücü
 SLOTS = 8  # aynı anda en çok çırak
 YOUNG = 30  # bu kadar gün izlenmemiş çırağın yerini daha iyi bir aday alabilir
+NEAR = 0.6  # eşiği bir adım oynayan komşuların en az bu payı da katkı vermeli
+SHUFFLES, LUCK = 200, 0.01  # kaydırılmış kopya sayısı; en çok bu payı adayı geçebilir
 JOIN, LAST = 90, 180  # en erken karar ve en geç karar günü
 
 CORE = [  # (ad, tür, tarif)
@@ -275,6 +277,22 @@ def nominate(team: Ekip, c: np.ndarray, train: np.ndarray, check: np.ndarray, mo
             break
         if _same(c[both][:, [i]], np.column_stack([team.r[both], *(c[both][:, x["i"]] for x in out)]))[0] < SAME:
             out.append({"i": int(i), "puan": round(float(score[i]), 3), "katki": round(float(gain[i]), 2)})
+    return out
+
+
+def neighbours(p: dict, coin: dict[str, list[float]], market: dict[str, list[float]]) -> list[dict]:
+    """Adayın her sayısını ızgarada bir adım oynatan komşular."""
+    out = []
+
+    def steps(grid, v):
+        i = int(np.argmin(np.abs(np.array(grid, float) - v)))
+        return [grid[j] for j in (i - 1, i + 1) if 0 <= j < len(grid)]
+    if "x" in p:
+        out += [{**p, "x": v} for v in steps(coin[p["bilgi"]], p["x"])]
+    if "k" in p:
+        out += [{**p, "k": v} for v in steps([1, 2, 3, 5, 8], p["k"])]
+    for i, (name, op, x) in enumerate(p.get("kapi", [])):
+        out += [{**p, "kapi": [[name, op, v] if j == i else k for j, k in enumerate(p["kapi"])]} for v in steps(market[name], x)] if name in market else []
     return out
 
 

@@ -134,7 +134,7 @@ class LabProcess:
     def mini(self) -> dict:
         s = self.screen()
         e = s["ekran"] or {}
-        if e.get("surum") != 5:  # güncellemeden hemen sonra eski sürümün dosyası
+        if e.get("surum") != 6:  # güncellemeden hemen sonra eski sürümün dosyası
             e = {}
         return {"acik": s["acik"], "calisiyor": s["calisiyor"], "is": e.get("is"), "nesil": (e.get("nesil") or {}).get("no", 0),
                 "seviye": (e.get("sinav") or {}).get("seviye", 0), "dolar": (e.get("bugun") or {}).get("dolar")}

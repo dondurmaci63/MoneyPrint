@@ -237,7 +237,11 @@ class Lab:
 
     # --- öğrenme ----------------------------------------------------------------------------
     def learn(self) -> None:
-        """Bir nesil aday dener; güç ayarına göre arada dinlenir."""
+        """Bir nesil aday dener; güç ayarına göre arada dinlenir. Günün deneme hakkı bitince yeni günü bekler."""
+        if self.brain.rested:
+            self.status("Bugünün denemeleri bitti, botlar yeni günün fiyatlarını bekliyor")
+            self.pause(30)
+            return
         t0, s = time.time(), self.brain.s
         self.brain.nesil()
         rate = self.duty()
