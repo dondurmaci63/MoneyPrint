@@ -19,7 +19,7 @@ STALE = 180  # sn; bu kadar süredir ekran yazılmadıysa süreç yanıt vermiyo
 class LabProcess:
     def __init__(self, folder: str, default_on: bool = True, command: list[str] | None = None):
         self.folder = folder
-        self.dir = os.path.join(folder, "reports", "ogrenme_1.4.4")
+        self.dir = os.path.join(folder, "reports", "ogrenme_1.4.6")
         os.makedirs(self.dir, exist_ok=True)
         self._command = command
         self._screen = screen_path(folder)
@@ -35,7 +35,8 @@ class LabProcess:
 
     def _kept(self) -> dict:
         """Kayıtlı seçimler. Sürüm klasörü yeniyse yalnızca aç/kapa ve güç, önceki sürümün klasöründen devralınır."""
-        old = read_json(os.path.join(self.folder, "reports", "ogrenme_1.4", "kontrol.json"), {})
+        past = (read_json(os.path.join(self.folder, "reports", d, "kontrol.json"), None) for d in ("ogrenme_1.4.4", "ogrenme_1.4"))
+        old = next(filter(None, past), {})
         return read_json(self._p("kontrol.json"), None) or {k: old[k] for k in ("acik", "guc") if k in old}
 
     @property
@@ -133,7 +134,7 @@ class LabProcess:
     def mini(self) -> dict:
         s = self.screen()
         e = s["ekran"] or {}
-        if e.get("surum") != 4:  # güncellemeden hemen sonra eski sürümün dosyası
+        if e.get("surum") != 5:  # güncellemeden hemen sonra eski sürümün dosyası
             e = {}
         return {"acik": s["acik"], "calisiyor": s["calisiyor"], "is": e.get("is"), "nesil": (e.get("nesil") or {}).get("no", 0),
                 "seviye": (e.get("sinav") or {}).get("seviye", 0), "dolar": (e.get("bugun") or {}).get("dolar")}

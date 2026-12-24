@@ -1,4 +1,4 @@
-/* 1.4.4 öğrenme ekranı */
+/* 1.4.6 öğrenme ekranı */
 .seg-sm { margin: 0; padding: 3px; }
 .seg-sm button { padding: 5px 12px; font-size: 12px; }
 .top-right { gap: 14px; flex-wrap: wrap; justify-content: flex-end; }
@@ -43,14 +43,16 @@ td.wide { min-width: 220px; }
 #cardBar { display: block; }
 #cardBox { margin-bottom: 12px; }
 .check-row { display: flex; align-items: center; gap: 8px; margin-top: 12px; }
-@media (max-width: 1150px) { .grid-2.even { grid-template-columns: 1fr; gap: 0; } .tests { grid-template-columns: repeat(2, 1fr); } .levels { flex-direction: column; } }
+@media (max-width: 1150px) { .grid-2.even { grid-template-columns: minmax(0, 1fr); gap: 0; } .tests { grid-template-columns: repeat(2, 1fr); } .levels { flex-direction: column; } }
 @media (max-width: 800px) { .tests { grid-template-columns: 1fr; } .topbar { flex-wrap: wrap; gap: 8px; } }
 /* 1.4: gerçek bot kontrolleri görünmez (app.js sınıfları değiştirse bile) */
 #toggleBtn, #statusDot, #modeBadge, #marketBadge, #warnBox, #botNav { display: none !important; }
 #newsErr:not(:empty) { margin-top: 12px; }
+.report table { display: block; overflow-x: auto; }
 .report { margin-top: 16px; padding-top: 6px; border-top: 1px solid var(--line); max-height: 520px; overflow: auto; }
 .saved { margin: 10px 0 0; }
 .table td a, .card p a { color: var(--blue); }
 .day { padding: 8px 0; border-top: 1px solid var(--line); }
 .day:first-child { border-top: 0; padding-top: 0; }
 .day ul { margin: 6px 0 0; padding-left: 18px; font-size: 13px; line-height: 1.55; }
+.main { min-width: 0; }

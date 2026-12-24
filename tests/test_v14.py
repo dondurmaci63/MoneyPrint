@@ -482,16 +482,16 @@ def test_news_gate_uses_only_news_seen_by_then(tmp_path):
 def test_lab_process_start_stop_and_ui_state(tmp_path):
     code = ("import os,sys,time\n"
             "d=sys.argv[1]\n"
-            "while not os.path.exists(os.path.join(d,'reports','ogrenme_1.4.4','dur')): time.sleep(.05)\n")
+            "while not os.path.exists(os.path.join(d,'reports','ogrenme_1.4.6','dur')): time.sleep(.05)\n")
     p = LabProcess(str(tmp_path), command=[sys.executable, "-c", code, str(tmp_path)])
     assert p.on and not p.running()
     p.set_on(True)
-    veri.write_json(veri.screen_path(str(tmp_path)), {"surum": 4, "ts": time.time(), "is": {"is": "x"}, "nesil": {"no": 5},
+    veri.write_json(veri.screen_path(str(tmp_path)), {"surum": 5, "ts": time.time(), "is": {"is": "x"}, "nesil": {"no": 5},
                                                          "sinav": {"seviye": 2}, "bugun": {"dolar": 40.0}})
     mini = p.mini()
     assert p.screen()["calisiyor"] and (mini["nesil"], mini["seviye"], mini["dolar"]) == (5, 2, 40.0)
     first = os.stat(veri.screen_path(str(tmp_path))).st_mtime_ns
-    veri.write_json(veri.screen_path(str(tmp_path)), {"surum": 3, "ts": time.time(), "is": {"is": "eski"}, "sezon": {"no": 9}})
+    veri.write_json(veri.screen_path(str(tmp_path)), {"surum": 4, "ts": time.time(), "is": {"is": "eski"}, "sezon": {"no": 9}})
     os.utime(veri.screen_path(str(tmp_path)), ns=(first, first))  # Windows saati kaba: iki yazma aynı anı alabilir
     assert p.mini()["is"] is None  # eski sürümün ekranı yeni sayı gibi gösterilmez
     with pytest.raises(ValueError):
@@ -504,8 +504,9 @@ def test_lab_process_start_stop_and_ui_state(tmp_path):
 
 
 def test_new_version_starts_clean_but_keeps_the_switches(tmp_path):
-    """1.4.4 istatistikleri sıfırlar: eski rapor klasörü durur, yalnızca aç/kapa ve güç seçimi taşınır."""
-    old = tmp_path / "reports" / "ogrenme_1.4"
+    """1.4.6 istatistikleri sıfırlar: eski rapor klasörü durur, yalnızca aç/kapa ve güç seçimi taşınır."""
+    old = tmp_path / "reports" / "ogrenme_1.4.4"
+    veri.write_json(str(tmp_path / "reports" / "ogrenme_1.4" / "kontrol.json"), {"acik": True, "guc": "hafif"})  # daha eskisine bakılmaz
     veri.write_json(str(old / "kontrol.json"), {"acik": False, "guc": "tam", "baska": 1})
     veri.write_json(str(old / "sezon.json"), {"no": 74})
     p = LabProcess(str(tmp_path))
@@ -571,10 +572,12 @@ def test_report_view_and_package_leak_nothing(tmp_path):
     from moneyprint.app.api import Api
     api = Api(str(tmp_path))
     try:
-        d = tmp_path / "reports" / "ogrenme_1.4.4"
+        d = tmp_path / "reports" / "ogrenme_1.4.6"
         veri.write_atomic(str(d / "gunluk" / "2026-12-22.md"), "# Merhaba")
         assert api.lab_report("gunluk/2026-12-22.md") == {"ok": True, "data": "# Merhaba"}
-        for bad in ("gunluk/../kontrol.json", "../../ayarlar.json", "gunluk/..%5Cx.md", "C:/x.md"):
+        veri.write_atomic(str(d / "COKUS_RAPORU.md"), "# Çöküş")
+        assert api.lab_report("COKUS_RAPORU.md")["data"] == "# Çöküş"
+        for bad in ("OKUBENI.md", "x/COKUS_RAPORU.md", "gunluk/../kontrol.json", "../../ayarlar.json", "gunluk/..%5Cx.md", "C:/x.md"):
             assert not api.lab_report(bad)["ok"]
         api.save_settings({}, {"binance_tr_api_key": "GIZLI", "binance_tr_api_secret": "GIZLI"})
         with zipfile.ZipFile(api.lab_package()["data"]) as z:

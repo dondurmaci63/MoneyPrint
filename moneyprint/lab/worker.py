@@ -1,12 +1,12 @@
 """Öğrenme modunun arka plan süreci. Uygulamadan ayrı, düşük öncelikli çalışır; arayüz hiç takılmaz.
 
-Uygulama ile yalnızca dosya üzerinden konuşur (reports/ogrenme_1.4.4):
+Uygulama ile yalnızca dosya üzerinden konuşur (reports/ogrenme_1.4.6):
   kontrol.json  uygulama yazar: açık mı, bilgisayar kullanımı
   dur           uygulama yazar: süreç kendini düzgünce kapatır
   ekran.json    bu süreç yazar: arayüzde görünen her şey
 Ayarlar sekmesindeki settings.json hiç okunmaz ve yazılmaz.
 
-Günde bir kez yeni fiyat ve haberler devreye girer, sistem yenilenir ve sınanır; kalan sürede hiç durmadan yeni
+Günde bir kez yeni fiyat ve haberler devreye girer, botlar yeni günü yaşayıp ders çıkarır, sistem yenilenir ve sınanır; kalan sürede hiç durmadan yeni
 uzman adayları denenir. Her şey diske yazıldığı için süreç nerede durursa oradan sürer.
 İndirme işleri ayrı iş parçacığındadır (toplayici.py). Canlı lig (lig.py) 1.7'ye kadar kapalıdır, buradan çağrılmaz.
 """
@@ -39,7 +39,7 @@ AFTER_CLOSE = 900  # günlük mum kapandıktan bu kadar saniye sonra yeni gün i
 
 
 def reports_dir(folder: str) -> str:
-    return os.path.join(folder, "reports", "ogrenme_1.4.4")
+    return os.path.join(folder, "reports", "ogrenme_1.4.6")
 
 
 def local_path(folder: str, name: str) -> str:
@@ -123,6 +123,10 @@ class ParentWatch:
                 return False
             return ctypes.windll.kernel32.WaitForSingleObject(ctypes.c_void_p(self.handle), 0) == 0x102
         return os.getppid() == self.pid
+
+
+class Dur(Exception):
+    """Uygulama kapanıyor: uzun iş yarıda kesildi, sonraki açılışta oradan sürer."""
 
 
 class Lab:
@@ -241,6 +245,23 @@ class Lab:
         if rate < 1:
             self.pause((time.time() - t0) * (1 / rate - 1))
 
+    def refresh(self) -> None:
+        """Yeni verilerle sistemi yeniler. Botlar geçmişi yaşarken de güç ayarına ve kapatma isteğine uyulur."""
+        last = [time.time()]
+
+        def tick(pct: float) -> None:
+            if self.stopping():
+                raise Dur
+            self.status("Öğrenen botlar günleri yaşıyor ve ders çıkarıyor", pct)
+            rate = self.duty()
+            if rate < 1:
+                self.pause((time.time() - last[0]) * (1 / rate - 1))
+            last[0] = time.time()
+        self.status("Sistem yeni verilerle yenileniyor ve sınanıyor", None, True)
+        self.brain.yenile(self.mk, tick=tick)
+        self.dirty = False
+        self.reports()
+
     # --- ekran ve rapor ----------------------------------------------------------------------
     def screen(self) -> dict:
         return {**self.brain.screen(), "ts": int(time.time()), "is": self.busy, "guc": self.power(), "veri": self._data_summary,
@@ -248,7 +269,7 @@ class Lab:
                 "raporlar": self._report_list()}
 
     def _report_list(self) -> list[str]:
-        out = []
+        out = [n for n in ("COKUS_RAPORU.md",) if os.path.exists(self._p(n))]
         for d in ("haftalik", "gunluk"):
             try:
                 out += [f"{d}/{n}" for n in sorted(os.listdir(self._p(d)), reverse=True)[:7] if n.endswith(".md")]
@@ -278,10 +299,10 @@ class Lab:
         if self.stopping():
             return
         if self.dirty or not self.brain.ready:
-            self.status("Sistem yeni verilerle yenileniyor ve sınanıyor", None, True)
-            self.brain.yenile(self.mk)
-            self.dirty = False
-            self.reports()
+            try:
+                self.refresh()
+            except Dur:
+                log.info("Kapanıyor: botlar bir sonraki açılışta kaldığı yerden sürecek")
         else:
             self.learn()
             if time.time() - self.last["rapor"] > REPORT_EVERY:

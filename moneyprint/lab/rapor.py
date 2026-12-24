@@ -40,6 +40,41 @@ def _coin(name: str) -> str:
     return name.replace("_TRY", "")
 
 
+def crash(folder: str, e: dict) -> str:
+    """Büyük çöküşlerde sistem ne kadar ayakta kaldı?"""
+    rows = e["cokusler"]["liste"]
+    days = lambda c, k: ("devamı saklı" if c["sakli"] else "henüz dönmedi") if (v := c[k]) is None else "hiç eksiye düşmedi" if v == 0 else f"{v} günde"  # noqa: E731
+    date = lambda d: _d(d * 86_400_000)  # noqa: E731
+    lines = ["# Büyük çöküşlerde ayakta kalma raporu", "", "BTC'nin tepeden dibe en az %25 düştüğü dönemler. Sayılar dolar bazında, masraf dahil, sahte paradır.",
+             "**Sınav** yazan dönemler uzman seçiminde ve yöntemin tasarımında hiç kullanılmadı; asıl kanıt onlardır. **Eğitim** dönemlerine sistem daha önce bakmıştı.", ""]
+    lines += _table(["Dönem", "Tür", "BTC", "Coin sepeti", "Öğrenmeyen sistem", "Sistem", "Sistemin en büyük düşüşü", "Ortalama dolarda", "Sistem parasına döndü", "BTC döndü"], [
+        [f"{date(c['bas'])} - {date(c['dip'])}", "Sınav" if c["sinav"] else "Eğitim", _p(c["btc"]), _p(c["sepet"]), _p(c["cekirdek"]), _p(c["sistem"]), _p(c["dusus"]),
+         _p(c["dolar"], 0), days(c, "donus"), days(c, "donus_btc")] for c in rows])
+    for name, some in (("Sınav", [c for c in rows if c["sinav"]]), ("Eğitim", [c for c in rows if not c["sinav"]])):
+        if some:
+            worst = min(some, key=lambda c: c["sistem"])
+            lines.append(f"- {name}: {len(some)} çöküşün {sum(c['sistem'] > c['btc'] for c in some)} tanesinde BTC'den az kaybetti. "
+                         f"En kötüsü {date(worst['bas'])} tepesinden sonra: sistem {_p(worst['sistem'])}, BTC {_p(worst['btc'])}.")
+    lines += ["", "## Bu gece çökse?", f"Bütün coinler bir gecede %30 düşse bugünkü dağılımla kayıp yaklaşık {_p(e['cokusler']['gece'])} olurdu.", "",
+              "Geri dönüş süresi çöküşün başından sayılır. \"Devamı saklı\": 05.2018 ile 06.2019 arası son sınav için kapalıdır, o günlere hiç bakılmaz. Geçmişte ayakta kalmak gelecek çöküş için söz vermez."]
+    path = os.path.join(folder, "COKUS_RAPORU.md")
+    write_atomic(path, "\n".join(lines) + "\n")
+    return path
+
+
+def _learners(e: dict) -> list[str]:
+    o = e["ogrenen"]
+    lines = ["## Öğrenen botlar", f"{o['okul']} okulda {o['bot']} bot. Zayıf botların yerine {o['evrim']} kez yenisi doğdu. "
+             f"Bu sürüm kurulduktan sonra {o['yeni_gun']} yeni gün yaşandı.", ""]
+    lines += _table(["Yıl", "Sınav günü", "Öğrenmeyen sistem", "Öğrenen sistem", "BTC", "Coin sepeti", "En büyük düşüş (öğrenmeyen)", "En büyük düşüş (öğrenen)"], [
+        [y["yil"], f"%{y['sinav']}", _p(y["once"]), _p(y["sistem"]), _p(y["btc"]), _p(y["sepet"]), _p(y["dusus_once"]), _p(y["dusus"])] for y in o["yillar"]])
+    lines += ["2018-05 ile 2019-06 arası son sınav için saklıdır; 2018 ve 2019 satırları o günleri içermez.", ""]
+    lines += ["## Ders defteri", "Fayda: ders öğrenildikten SONRAKİ günlerde toplam kaç puan kazandırdı (riske göre düzeltilmiş).", ""] + _table(
+        ["Ders", "Öğrenildi", "Sonraki gün", "Fayda", "Gücü", "Durum"],
+        [[x["ders"], _d(x["ogrenildi"] * 86_400_000), x["gun"], _n(x["fayda"]), f"%{x['guc']}", x["durum"]] for x in o["defter"]])
+    return lines
+
+
 def _today(e: dict) -> list[str]:
     b, k = e["bugun"], e["karne"]
     lines = [f"## Sistemin {_d(b['gun'])} kapanışındaki kararı (sahte para)", f"Piyasanın durumu: **{b['durum']['ad']}**. {b['durum']['anlat']}.", ""]
@@ -67,12 +102,13 @@ def daily(folder: str, e: dict) -> str:
 def weekly(folder: str, e: dict, study: list[dict], words: dict) -> str:
     g, x, d = e["nesil"], e["sinav"], e["veri"]
     lines = [f"# {time.strftime('%G')} yılı {time.strftime('%V')}. hafta raporu", "", "## Dersler", *(f"- {t}" for t in e["dersler"]), "", *_today(e)]
-    lines += [f"## Sınav: seviye {x['seviye']}/5", "Bir basamak ancak 17 alanın hepsi geçilirse geçilir. Sınav dönemleri uzman seçerken kullanılmaz; sistem o günlerde gün gün ilerler ve yalnızca öncesini bilir.", ""]
+    lines += [f"## Sınav: seviye {x['seviye']}/5", "Bir basamak ancak 19 alanın hepsi geçilirse geçilir. Sınav dönemleri uzman seçerken kullanılmaz; sistem o günlerde gün gün ilerler ve yalnızca öncesini bilir.", ""]
     lines += _table(["Alan", *(f"{b['no']}. {b['ad']}" for b in x["basamaklar"]), "Sonuç"], [
         [t["ad"], *(_ok(b["testler"][i]["gecti"]) for b in x["basamaklar"]), t["deger"]] for i, t in enumerate(x["basamaklar"][0]["testler"])])
     lines += [f"Saklı son sınav: {'açıldı, ' + _ok(e['kasa']['gecti']) if e['kasa']['acildi'] else 'kapalı'}. {e['kasa']['metin']}", ""]
     lines += ["## Alan alan karşılaştırma"] + _table(["Alan", "Sistem", "BTC", "Coin sepeti"], [
         [a["ad"], _p(a["sistem"]), _p(a["btc"]), _p(a["sepet"])] for a in e["alanlar"]])
+    lines += _learners(e)
     lines += ["## Hata defteri", "Sütunlar: o durumdaki günlerin ertesinde sistemin ortalama günlük getirisi.", ""] + _table(
         ["Piyasa durumu", "Gün", "İlk karşılaşmalar", "Sonrası", "Yetki", "Ders"],
         [[h["ad"], h["gun"], _p(h["ilk"], 2), _p(h["sonra"], 2), "-" if h["fren"] is None else f"%{h['fren'] * 100:.0f}", h["ders"]] for h in e["hatalar"]])
@@ -104,16 +140,17 @@ def weekly(folder: str, e: dict, study: list[dict], words: dict) -> str:
 GUIDE = """# Bu klasörde ne var?
 
 Raporlar yalnızca bu bilgisayarda durur. Claude'a "raporları incele" dediğinde buradan okur.
-Önceki sürümlerin istatistikleri burada değildir; özetleri `ozel_rapor/OGRENME_OZET_RAPORU.md` dosyasındadır.
+Önceki sürümlerin istatistikleri burada değildir; özetleri `ozel_rapor` klasöründedir.
 
 | Dosya | İçerik |
 |---|---|
 | gunluk/ | Her günün kararı, nedeni ve dersleri |
-| haftalik/ | Ayrıntılı rapor: sınav, hata defteri, veri karnesi, ekip |
-| gelisim.json | Çıraklar, katılan ve ayrılan uzmanlar, nesil günlüğü |
+| COKUS_RAPORU.md | Büyük çöküşlerde sistem ne kadar ayakta kaldı |
+| haftalik/ | Ayrıntılı rapor: sınav, öğrenen botlar, ders defteri, hata defteri, veri karnesi, ekip |
+| gelisim.json | Çıraklar, okullar, katılan ve ayrılan uzmanlar, nesil günlüğü |
 | karne.json | Sonuç belli olmadan yazılan günlük tahminler ve sonuçları (sonradan değiştirilmez) |
 | gunluk_getiri.csv | Geçmiş veride sistemin, BTC'nin ve coin sepetinin gün gün getirisi, dolarda bekleyen pay, hata freni |
-| son_sinav.json, sinavlar/ | Sınavların 5 basamağı ve 17 alanı |
+| son_sinav.json, sinavlar/ | Sınavların 5 basamağı ve 19 alanı |
 | aile.json | Bugüne kadar sınanan farklı ekipler (şans testi bunlara göre sertleşir) |
 | son_durum.json | Ekranda görünen her şey |
 | ../../veri_seti_1.4/ | Fiyatlar, haberler ve dış kaynaklar |
@@ -122,6 +159,10 @@ Raporlar yalnızca bu bilgisayarda durur. Claude'a "raporları incele" dediğind
 - **Uzman ekibi**: her uzmanın tek bir fikri vardır (ör. "dolar zayıflarken sepet"). Sistem bugüne en çok benzeyen geçmiş günleri
   bulur ve o günlerin ertesinde kanıtlı kazanmış uzmanlara pay verir. Hiçbiri kanıtlı değilse dolarda bekler.
 - **Hata freni**: benzer günlerde sistemin kendi kararları kaybettirdiyse payı küçültür.
+- **Öğrenen botlar**: her okulda 24 bot geçmişi gün gün yaşar. Nasıl öğrendiklerini (ne kadar geriye bakacaklarını, ne kadar cesur
+  olacaklarını) genleri belirler. Zayıf botun yerine 30 günde bir iyilerin çocuğu geçer. Kararın yarısı uzman ekibinden, yarısı okullardan gelir.
+- **Ders defteri**: sistem kendi hatalarından "şu halde payı kıs" gibi dersler çıkarır. Ders ancak öğrenildikten sonraki günlerde de
+  işe yararsa uygulanır, yaramazsa bırakılır.
 - **Çırak**: araştırmada bulunan yeni uzman. Eğitimin iki ayrı döneminde de ekibe katkı vermiş olması gerekir. Parası yoktur;
   doğduğu günden sonraki en az 90 yeni günde de fayda ederse ekibe girer.
 - **Sınav** hiçbir uzmanın seçiminde kullanılmaz; yalnızca sistemin ne kadar iyi olduğunu ölçer.
@@ -129,12 +170,13 @@ Raporlar yalnızca bu bilgisayarda durur. Claude'a "raporları incele" dediğind
 ## Sütunlar
 - Getiriler dolar bazındadır; komisyon %0,1 ve fiyat kayması %0,15 her alış ve satışta düşülür.
 - **katkı**: uzman ekibe girince riske göre düzeltilmiş yıllık getirinin kaç puan değiştiği.
-- **puan**: ekip ve çırakların eğitim günlerindeki yıllık getirisi. Yükselmesi tek başına başarı değildir, asıl ölçü sınav ve karnedir.
+- **puan**: uzman ekibinin eğitim günlerindeki yıllık getirisi. Yükselmesi tek başına başarı değildir, asıl ölçü sınav ve karnedir.
 """
 
 
 def write_all(folder: str, e: dict, study: list[dict], words: dict) -> None:
     daily(folder, e)
     weekly(folder, e, study, words)
+    crash(folder, e)
     write_json(os.path.join(folder, "son_durum.json"), e)
     write_atomic(os.path.join(folder, "OKUBENI.md"), GUIDE)
