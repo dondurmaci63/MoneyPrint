@@ -1,4 +1,4 @@
-"""Gittikçe zorlaşan sınav: 5 basamak, her basamakta aynı 17 alan daha sert ölçülür. Basamak ancak bütün alanlar geçilirse
+"""Gittikçe zorlaşan sınav: 5 basamak, her basamakta aynı 19 alan daha sert ölçülür. Basamak ancak bütün alanlar geçilirse
 geçilmiş sayılır. Sınav dönemleri aday seçiminde hiç kullanılmaz: 2019-07..2021-06 (küresel) ve 2025-05'ten bugüne
 (Binance TR). Sistem bu günlerde de gün gün ilerler: her kararda yalnızca o günden önce yaşananları bilir.
 
@@ -11,7 +11,9 @@ from __future__ import annotations
 import numpy as np
 
 from . import istatistik, zihin
+from .ders import Ders
 from .nesil import Zincir
+from .ogrenci import Gecmis, Okul
 
 ELEME = ("2021-07-01", "2025-04-30")
 SINAV_START = "2025-05-01"
@@ -19,6 +21,7 @@ KURESEL_SINAV = ("2019-07-01", "2021-06-30")
 KASA = ("2018-05-01", "2019-06-30")
 LEVELS = ["Isınma", "Kolay", "Orta", "Zor", "Çok zor"]
 SEED = 144
+CRASH = 0.25  # BTC tepeden dibe bu kadar düşerse büyük çöküş sayılır
 
 # kod: (ad, anlatım, basamak sınırları)
 TESTS = {
@@ -28,6 +31,8 @@ TESTS = {
     "dusen": ("Düşen haftalar", "BTC'nin düştüğü haftalarda kaybın ne kadarını yedi?", (60, 50, 40, 30, 25)),
     "yatay": ("Yatay haftalar", "BTC yerinde sayarken yıllık getirisi", (-10, -5, -2, 0, 3)),
     "cokus": ("Çöküş haftaları", "Coin sepeti %10'dan çok düşerken kaybın ne kadarını yedi?", (50, 40, 30, 25, 20)),
+    "buyuk_cokus": ("Büyük çöküşler", "BTC tepeden dibe en az %25 çökerken kaybın ne kadarını yedi?", (50, 40, 30, 25, 20)),
+    "dayanma": ("Çöküşte ayakta kalma", "O büyük çöküşlerin içinde kendi parası en çok ne kadar eridi?", (35, 30, 25, 20, 15)),
     "dusus": ("En büyük düşüş", "Tepeden dibe en çok ne kadar kaybetti?", (40, 35, 30, 25, 20)),
     "yarim": ("Kötü yarıyıl", "En kötü yarıyılında ne kaybetti?", (20, 15, 12, 10, 8)),
     "yeni": ("Hiç görmediği coinler", "Eğitimde kullanılmayan coinlerde (BTC olmadan) yıllık getirisi; coin sepetini de geçmeli",
@@ -37,13 +42,13 @@ TESTS = {
     "eksik": ("Eksik veri", "Verinin bir kısmı hiç gelmese de yıllık getirisi artıda mı?", (10, 20, 30, 40, 50)),
     "bekle": ("Emin değilse bekleme", "Piyasada olduğu günlerin, dolarda beklediği günlere göre piyasa farkı (kanıt gücü)",
               (0, 0.5, 1, 1.5, 2)),
-    "hata": ("Hatadan ders alma", "Hata freni, frensiz haline göre en büyük düşüşü ne kadar azalttı?", (-2, 0, 3, 6, 10)),
+    "hata": ("Hatadan ders alma", "Hata freni ve dersler, onlarsız haline göre en büyük düşüşü ne kadar azalttı?", (-2, 0, 3, 6, 10)),
     "rastgele": ("Zamanlama", "Aynı kararları yanlış günlerde veren kopyaların yüzde kaçını geçti?", (80, 90, 95, 97.5, 99)),
     "sans": ("Şans testi", "Bu sonuç yalnızca şansla da çıkabilir miydi? (olasılık)", (0.5, 0.3, 0.2, 0.1, 0.05)),
     "ongoru": ("Öngörü isabeti", "%80 aralık tahmini gerçekte ne kadar tuttu (80'den sapma) ve basit tahminden iyi mi?",
                (10, 8, 6, 5, 4)),
 }
-LESS = {"dusen", "cokus", "dusus", "yarim", "sans", "ongoru"}  # küçük olan iyi
+LESS = {"dusen", "cokus", "buyuk_cokus", "dayanma", "dusus", "yarim", "sans", "ongoru"}  # küçük olan iyi
 
 
 def yearly(r: np.ndarray) -> float:
@@ -55,13 +60,28 @@ def total(r: np.ndarray) -> float:
 
 
 class Sistem:
-    """Uzman ekibinin gerçek portföyü: uzmanlar tek hesapta birleşir, masraf net alım satımdan alınır."""
+    """Uzman ekibinin gerçek portföyü: uzmanlar tek hesapta birleşir, masraf net alım satımdan alınır.
 
-    def __init__(self, z: Zincir, h: zihin.Hafiza, roster: list[dict], live: np.ndarray | None = None):
+    okul: [(yaşamış okul, doğduğu gün)]. Verilirse kararın yarısı çekirdek hafızadan, yarısı o gün doğmuş okulların eşit
+    ortalamasından gelir, üstüne ders defteri uygulanır. Okullar arasında en iyi seçilmez: ölçtük, seçmek işe yaramıyor."""
+
+    def __init__(self, z: Zincir, h: zihin.Hafiza, roster: list[dict], live: np.ndarray | None = None, okul: list[tuple[Okul, int]] | None = None):
         self.z, self.roster = z, roster
         self.r = np.stack([z.returns(p) for p in roster], 1)
         self.p, self.raw, self.brake = zihin.decide(h, self.r, live)
         self.w = [np.stack([z.weights(p, i) for p in roster]).astype(np.float32) for i in range(len(z.parts))]
+        self.core, self.free, self.okul, self.ders = self.p, self.p / np.maximum(self.brake, 1e-6)[:, None], okul or [], None
+        if not okul:
+            return
+        on = np.stack([z.day > born for _, born in okul], 1).astype(float)
+        on /= np.maximum(on.sum(1, keepdims=True), 1)
+        mean = lambda name: sum(on[:, i, None] * getattr(o, name) for i, (o, _) in enumerate(okul))  # noqa: E731
+        self.p, self.free = (self.p + mean("p")) / 2, (self.free + mean("free")) / 2
+        full = self.free.sum(1)
+        self.brake = np.where(full > 1e-6, self.p.sum(1) / np.maximum(full, 1e-6), self.brake)
+        self.inv = np.concatenate([w.sum(2).T[u] for w, (_, u, _, _) in zip(self.w, z.parts)]).astype(float)
+        self.ders = Ders(z.x, z.usable, self.p, self.r.astype(float), self.inv)
+        self.p = self.ders.p
 
     def split(self, x: np.ndarray) -> list[np.ndarray]:
         """Zincirdeki günlük dizi -> her piyasanın kendi günlerine (dışarıda kalan günler 0)."""
@@ -90,6 +110,23 @@ class Sistem:
         return self.z.returns(p)
 
 
+def crashes(day: np.ndarray, btc: np.ndarray, least: float = CRASH) -> list[dict]:
+    """BTC'nin tepeden dibe en az %25 düştüğü dönemler. Yeni bir tepe gelince (ya da veri kopunca) dönem kapanır.
+    Kayıp günleri: bas+1..dip. son: eski tepeye dönülen gün, dönülmediyse None."""
+    out, cut = [], [0, *(np.flatnonzero(np.diff(day) > 7) + 1), len(day)]
+    for a, e in zip(cut, cut[1:]):
+        px = np.cumprod(1 + np.where(np.arange(a, e) == a, 0, btc[a:e]))
+        top = low = 0
+        for i in range(1, e - a + 1):
+            if i == e - a or px[i] >= px[top]:
+                if 1 - px[low] / px[top] >= least:
+                    out.append({"bas": a + top, "dip": a + low, "son": a + i if i < e - a else None})
+                top = low = i
+            elif px[i] < px[low]:
+                low = i
+    return out
+
+
 def _weeks(*xs: np.ndarray) -> list[np.ndarray]:
     n = len(xs[0]) // 7 * 7
     return [np.prod(1 + x[len(x) - n:].reshape(-1, 7), 1) - 1 for x in xs]
@@ -101,8 +138,9 @@ def _share(a: np.ndarray, b: np.ndarray) -> float:
 
 
 def areas(r: np.ndarray, btc: np.ndarray, basket: np.ndarray) -> dict[str, np.ndarray]:
-    """Haftalık (sistem, BTC, sepet) satırları piyasa alanlarına ayrılmış."""
-    w = np.stack(_weeks(r, btc, basket), 1)
+    """Haftalık (sistem, BTC, sepet) satırları piyasa alanlarına ayrılmış. Haftanın hangi gün başladığı sonucu değiştirmesin
+    diye yedi başlangıcın hepsi sayılır."""
+    w = np.concatenate([np.stack(_weeks(*(x[:len(x) - k] for x in (r, btc, basket))), 1) for k in range(7)])
     return {"yukselis": w[w[:, 1] > 0.03], "dusen": w[w[:, 1] < -0.03], "yatay": w[np.abs(w[:, 1]) <= 0.03],
             "cokus": w[w[:, 2] < -0.10], "hepsi": w}
 
@@ -127,6 +165,13 @@ def measure(s: Sistem, new: Sistem | None, family: list[np.ndarray], forecast: d
            "dusus": max(zihin.stats(r[g])["dusus"] for g in groups if g.any()),
            "masraf": {k: yearly(s.run(port, k)[ex]) for k in TESTS["masraf"][2]},
            "gecikme": {k: yearly(s.run(port, 1, k)[ex]) for k in TESTS["gecikme"][2]}}
+    falls = []  # her sınav döneminin kendi içindeki büyük çöküşler
+    for g in groups:
+        at = np.flatnonzero(g)
+        falls += [at[c["bas"] + 1:c["dip"] + 1] for c in crashes(z.day[at], btc[at])]
+    if falls:
+        out["buyuk_cokus"] = _share(*(np.array([np.prod(1 + v[d]) - 1 for d in falls]) for v in (r, btc)))
+        out["dayanma"] = max(zihin.stats(r[d])["dusus"] for d in falls)
     halves = [b for g in groups if g.any() for b in np.array_split(np.flatnonzero(g), max(1, round(g.sum() / 182)))]
     out["yarim"] = max(0.0, -min(zihin.stats(r[b])["getiri"] for b in halves))
     days = [np.flatnonzero(g) for g in groups if g.sum() > 120]
@@ -152,9 +197,9 @@ def measure(s: Sistem, new: Sistem | None, family: list[np.ndarray], forecast: d
     hi = inv > np.median(inv[ex])
     x, y = nxt[ex & hi], nxt[ex & ~hi]
     out["bekle"] = float((x.mean() - y.mean()) / np.sqrt(x.var() / len(x) + y.var() / len(y) + 1e-12)) if len(x) > 9 and len(y) > 9 else 0.0
-    # hata freninin etkisi (ortalama yetkiye göre eşitlenmiş: her zaman az oynamak beceri değildir)
-    even = float((s.brake[ex] * inv[ex]).sum() / max(inv[ex].sum(), 1e-9))
-    free = s.run(s.portfolio(s.p / np.maximum(s.brake, 1e-6)[:, None] * even))
+    # hata freninin ve derslerin etkisi (ortalama yatırıma göre eşitlenmiş: her zaman az oynamak beceri değildir)
+    whole = np.concatenate([w.sum(1)[u] for w, (_, u, _, _) in zip(s.portfolio(s.free), z.parts)])
+    free = s.run(s.portfolio(s.free * min(1.0, float(inv[ex].sum() / max(whole[ex].sum(), 1e-9)))))
     out["hata"] = max(zihin.stats(free[g])["dusus"] for g in groups if g.any()) - out["dusus"]
     # zamanlama: paylar zincirde kaydırılır
     n = len(r)
@@ -169,12 +214,13 @@ def measure(s: Sistem, new: Sistem | None, family: list[np.ndarray], forecast: d
         w = [x.copy() for x in new.w]
         for (d, *_), x in zip(new.z.parts, w):
             x[:, :, d.btc] = 0
-        q = new.run(new.portfolio(s.p, w))
+        port = [x / np.maximum(x.sum(1, keepdims=True), 1) for x in new.portfolio(s.p, w)]  # payı aşan ders borç para sayılmaz
+        q = new.run(port)
         out["yeni"], out["yeni_sepet"] = yearly(q[ex]), yearly(new.simple({"tip": "sepet"})[ex])
     out["ongoru"] = forecast
     out["ozet"] = [{"ad": n, "sistem": zihin.stats(r[g]), "btc": zihin.stats(btc[g]), "sepet": zihin.stats(basket[g])}
                    for n, g in zip(("2019-07 / 2021-06 (küresel)", "2025-05 / bugün (Binance TR)"), groups) if g.any()]
-    out["alanlar"] = {k: [float(v) * 100 for v in m.mean(0)] + [len(m)] for k, m in a.items() if len(m)}
+    out["alanlar"] = {k: [float(v) * 100 for v in m.mean(0)] + [round(len(m) / 7)] for k, m in a.items() if len(m)}
     out["getiri"] = r
     return out
 
@@ -224,14 +270,44 @@ def level(ladder: list[dict]) -> int:
     return n
 
 
-def vault(z: Zincir, chain: zihin.Hafiza, roster: list[dict]) -> dict:
+def report(s: Sistem, core: np.ndarray, r: np.ndarray) -> list[dict]:
+    """Büyük çöküşlerin tek tek karnesi (kasa ve ısınma günleri hariç). r: sistemin, core: öğrenmeyen halinin günlük getirisi."""
+    z, out = s.z, []
+    btc, basket = s.simple({"tip": "btc"}), s.simple({"tip": "sepet"})
+    inv = np.concatenate([w.sum(1)[u] for w, (_, u, _, _) in zip(s.portfolio(), z.parts)])
+    keep = np.flatnonzero(~z.between(*KASA) & (np.arange(len(z.day)) >= zihin.WARMUP))
+    exam = z.between(*KURESEL_SINAV) | z.between(SINAV_START, "2100-01-01")
+    cut = [*np.flatnonzero(np.diff(z.day[keep]) > 7), len(keep) - 1]  # dönem, verinin koptuğu yerde biter
+    for c in crashes(z.day[keep], btc[keep]):
+        d = keep[c["bas"] + 1:c["dip"] + 1]
+        end = next(k for k in cut if k >= c["dip"])
+        rest = keep[c["bas"] + 1:end + 1]
+        lost = lambda v: round(float(np.prod(1 + v[d]) - 1) * 100, 1)  # noqa: E731
+
+        def back(v):
+            """Çöküşten önceki parasına, çöküşün başından kaç gün sonra kalıcı döndü? Hiç eksiye düşmediyse 0."""
+            e = np.cumprod(1 + v[rest])
+            low = int(e[:len(d)].argmin())
+            hit = np.flatnonzero(e[low:] >= 1)
+            return 0 if e[low] >= 1 else int(low + hit[0] + 1) if len(hit) else None
+        out.append({"bas": int(z.day[d[0] - 1]), "dip": int(z.day[d[-1]]), "gun": len(d), "sinav": bool(exam[d].mean() > 0.5),
+                    "sistem": lost(r), "cekirdek": lost(core), "btc": lost(btc), "sepet": lost(basket), "dusus": zihin.stats(r[d])["dusus"],
+                    "dolar": round(float(1 - inv[d - 1].mean()) * 100, 1), "donus": back(r), "donus_btc": back(btc),
+                    "sakli": bool(end != cut[-1])})  # devamı kasada
+    return out
+
+
+def vault(s: Sistem) -> dict:
     """Kasa: hiçbir yerde kullanılmamış günler. Hafıza yalnızca eğitim günlerinden öğrenir."""
-    q, train = z.between(*KASA), z.between(*ELEME)
-    r = np.stack([z.returns(p) for p in roster], 1)
-    _, own, _ = zihin.decide(chain, r)
-    h = zihin.Hafiza(z.x, train & z.usable, ask=z.x[q])
-    b = 1 / (1 + np.exp(-(h._score(h.own, own.astype(np.float32)) + 1.0)))
+    z, r = s.z, s.r
+    q, train = z.between(*KASA), z.between(*ELEME) & z.usable
+    h = zihin.Hafiza(z.x, train, ask=z.x[q])
+    b = 1 / (1 + np.exp(-(h._score(h.own, s.raw.astype(np.float32)) + 1.0)))
     p = h.shares(h.scores(r)) * b[:, None]
+    if s.okul:
+        g = Gecmis(r, z.x, z.usable)
+        p = (p + np.mean([o.ask(g, z.x[q], train) for o, _ in s.okul], 0)) / 2
+        p = s.ders.ask(z.x[q], z.usable, z.x, p, s.inv[q])
     x, btc = r[q], z.returns({"tip": "btc"})[q]
     mine = np.zeros(len(x))
     mine[1:] = (p[:-1] * x[1:]).sum(1)

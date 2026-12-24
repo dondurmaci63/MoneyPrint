@@ -1,9 +1,11 @@
 """Sistemin bütünü: verileri zincire dizer, uzman ekibini çalıştırır, büyütür, sınar ve ekranda görünen her şeyi üretir.
 
 İki iş vardır:
-  yenile()  yeni gün ya da yeni veri gelince: tablolar, çırak kararları, sınav, hata defteri, karne
+  yenile()  yeni gün ya da yeni veri gelince: tablolar, çırak kararları, okullar ve ders defteri, sınav, hata defteri, karne
   nesil()   geri kalan bütün zamanda, hiç durmadan: yeni uzman adayları dener. Çok denemek şansı büyütür, bu yüzden deneme
             sayısı kimseyi ekibe sokmaz: çırak, yalnızca doğumundan sonraki yeni günlerle kanıtlarsa katılır.
+Kararları asıl geliştiren okullardır (ogrenci.py): her yeni günün sonucunu yaşar, 30 günde bir evrimleşirler. Uygulama
+çalıştığı her yeni gün bir okul daha açılır ama yalnızca açıldığı günden sonraki kararlara katılır.
 Durum her adımda diske yazılır, süreç nerede kapanırsa oradan sürer.
 """
 
@@ -17,14 +19,16 @@ import numpy as np
 
 from . import defter, model, nesil, ongoru, ozellik, sinav, zihin
 from .bot import Market
+from .ogrenci import BOTS, Gecmis, Okul
 from .veri import read_json, write_atomic, write_json
 
 log = logging.getLogger("moneyprint.lab")
 BATCH = 500  # bir nesildeki aday
 SEEN = 300_000  # tekrar denenmesin diye akılda tutulan en çok tarif (bellek dolmasın)
 NEED = 700  # sistemin çalışması için en az gün
-NEW = {"surum": 4, "no": 0, "denenen": 0, "bugun": 0, "gun": 0, "ciraklar": [], "katilan": [], "cikan": [], "eklenen": 0, "ayrilan": 0,
-       "gunluk": [], "egri": [], "sinavlar": [], "en_iyi": 0, "kasa": None, "puan": None}
+OKUL, MOST = 4, 16  # ilk gün açılan okul, en çok okul (seçim yok: hepsi eşit söz alır)
+NEW = {"surum": 5, "no": 0, "denenen": 0, "bugun": 0, "gun": 0, "ciraklar": [], "katilan": [], "cikan": [], "eklenen": 0, "ayrilan": 0,
+       "okullar": [], "gunluk": [], "egri": [], "sinavlar": [], "en_iyi": 0, "kasa": None, "puan": None}
 
 
 def _tr(v: float, d: int = 1) -> str:
@@ -66,7 +70,8 @@ class Beyin:
         return roster, live
 
     # --- yeni gün ----------------------------------------------------------------------------------
-    def yenile(self, mk: dict[str, Market], now: float | None = None) -> None:
+    def yenile(self, mk: dict[str, Market], now: float | None = None, tick=lambda pct: None) -> None:
+        """tick(yüzde) okullar geçmişi yaşarken çağrılır; hata fırlatırsa iş yarıda kesilir ve sonra oradan sürer."""
         t0, now = time.time(), now or time.time()
         self.h = self.hc = self.team = self.team_s = None  # eski büyük tablolar yenileriyle aynı anda bellekte durmasın
         a, b = nesil.pools(mk["tr"].first_month)
@@ -87,10 +92,15 @@ class Beyin:
         self.market = {k: ozellik.grid(k) for k in names[0] if k not in ozellik.COIN and all(k in x for x in names)}
         day = int(self.zs.day[-1])
         if day != self.s["gun"]:
+            if not self.s["okullar"]:
+                self.s["okullar"] = [{"no": i + 1, "dogum": 0} for i in range(OKUL)]
+            elif day > self.s["gun"] and len(self.s["okullar"]) < MOST:
+                self.s["okullar"].append({"no": len(self.s["okullar"]) + 1, "dogum": day})
             self.s.update(gun=day, bugun=0)
             self._seen.clear()
         self._judge(day)
         self._teach()
+        self._school(tick)
         self._today(tr, now)
         self._exam_and_books(day)
         model.clean_cache(self.cache, {d.stamp for d, *_ in self.zs.parts})
@@ -142,13 +152,23 @@ class Beyin:
         self.team = nesil.Ekip(self.hc, r)
         both = self.train | self.check
         self.gain = nesil.compare(self.team.own, self.team.drop(), both)[0] if r.shape[1] else np.zeros(0)
-        self.s["puan"] = round(zihin.stats(self.team.own[both, 0])["yillik"], 2)
+        k = len(self.core) + len(self.joined)  # puan yalnızca kararlara katılan ekibin: çıraklar geçmişte seçildiği için şişirirdi
+        own = self.team.own if r.shape[1] == k else nesil.Ekip(self.hc, r[:, :k]).own
+        self.s["puan"] = round(zihin.stats(own[both, 0])["yillik"], 2)
         if not self.s["egri"] or self.s["egri"][-1][1] != self.s["puan"]:
             self.s["egri"] = (self.s["egri"] + [[self.s["no"], self.s["puan"]]])[-400:]
 
-    def _today(self, tr: zihin.Panel, now: float) -> None:
+    def _school(self, tick) -> None:
+        """Bütün okullar geçmişi kaldığı yerden bugüne kadar yaşar; sistem onların kararlarıyla kurulur."""
         roster, live = self.used()
-        self.sys = sinav.Sistem(self.zs, self.h, roster, live)
+        g = Gecmis(np.stack([self.zs.returns(p) for p in roster], 1), self.zs.x, self.zs.usable, live)
+        rows, folder, out = self.s["okullar"], os.path.join(self.cache, "okul"), []
+        for i, x in enumerate(rows):
+            out.append((Okul(x["no"]).run(g, folder, lambda done, i=i: tick((i + done) / len(rows) * 100)), x["dogum"]))
+        self.sys = sinav.Sistem(self.zs, self.h, roster, live, out)
+
+    def _today(self, tr: zihin.Panel, now: float) -> None:
+        roster, _ = self.used()
         self.port = self.sys.portfolio()
         w, share = self.port[-1][-1], self.sys.p[-1]
         d = self.forecast = {id(p): ongoru.tahmin(p, p.use["egitim"], banned) for p, _, banned, _ in self.zs.parts}
@@ -170,6 +190,8 @@ class Beyin:
                    "Hiçbir uzman benzer günlerde yeterince kanıtlı kazanmamış, bu yüzden bekliyor.")
         why.append(f"Hata freni yetkinin %{brake * 100:.0f} kadarını veriyor: sistemin kendi kararları benzer günlerde "
                    + ("iyi gitmiş." if brake > 0.75 else "ortalama gitmiş." if brake > 0.6 else "para kaybettirmiş, bu yüzden pay küçültülüyor."))
+        book = self.sys.ders.book(self.zs.day)
+        why += [f"Kendi çıkardığı bir ders bugün geçerli: {x['ders']}" for x in book if x["bugun"]][:2]
         self.parts["bugun"] = {
             "gun": int(tr.ts[-1]), "dolar": round(cash, 1), "fren": round(brake, 2), "durum": {"ad": name, "anlat": text},
             "paylar": [{"coin": c, "pay": round(v, 1), "alt": tidy(lo[at[c]]), "ust": tidy(hi[at[c]])} for c, v in shown],
@@ -202,7 +224,9 @@ class Beyin:
         team = "-".join(sorted(zihin.key(x["p"]) + str(x["katildi"]) + str(x.get("son") or "") for x in self.s["katilan"])) or "cekirdek"
         z = self.zs
         new = sinav.Sistem(self.zy, self.h, roster, live)
-        m = sinav.measure(self.sys, new, self._relatives(team, self.sys.run(self.port)), self._forecast_skill())
+        core = self.sys.run(self.sys.portfolio(self.sys.core))
+        # öğrenmeyen hal (1.4.5'in sistemi) aynı günlerde denendi: şans testi onu da bir deneme sayar
+        m = sinav.measure(self.sys, new, [core, *self._relatives(team, self.sys.run(self.port))], self._forecast_skill())
         ladder = sinav.judge(m)
         lvl, r = sinav.level(ladder), m["getiri"]
         chain = [len(z.parts), int(z.day[0]), len(z.day)]  # küresel geçmiş sonradan inerse sınav yenilenir
@@ -216,15 +240,18 @@ class Beyin:
             write_json(self._p("son_sinav.json"), self.exam)
             write_json(self._p(os.path.join("sinavlar", f"sinav-{self.exam['no']:04d}.json")), self.exam)
         if not any(x["ekip"] == team for x in self.family):
-            self.family.append({"ekip": team, "gun": z.day.tolist(), "getiri": [round(float(v), 6) for v in r]})
+            seen = ~z.between(*sinav.KASA)  # kasa açılmadan sonucu dosyaya da yazılmaz
+            self.family.append({"ekip": team, "gun": z.day[seen].tolist(), "getiri": [round(float(v), 6) for v in r[seen]]})
             write_json(self._p("aile.json"), self.family)
         if lvl == len(sinav.LEVELS) and self.s["kasa"] is None and len(z.parts) > 1:
-            v = sinav.vault(z, self.h, roster)
+            v = sinav.vault(self.sys)
             self.s["kasa"] = {"acildi": True, "ts": int(time.time()), **v}
         btc, basket = z.returns({"tip": "btc"}), z.returns({"tip": "sepet"})
         keep = z.usable.copy()
         keep[-1] = True
         self.parts["egriler"] = {k: defter.weekly_curve(z.day, v, keep) for k, v in (("sistem", r), ("btc", btc), ("sepet", basket))}
+        self.parts["ogrenen"] = self._growth(core, r, btc, basket)
+        self.parts["cokusler"] = {"liste": sinav.report(self.sys, core, r), "gece": round(float(self.port[-1][-1].sum()) * 30, 1)}
         self.parts["hatalar"] = defter.mistakes(z.x, z.usable, r, self.sys.brake)
         exam_days = (z.between(*sinav.KURESEL_SINAV) | z.between(sinav.SINAV_START, "2100-01-01")) & z.usable
         used = self.core + [x["p"] for x in self.joined]
@@ -235,6 +262,21 @@ class Beyin:
         for i in np.flatnonzero(keep):
             rows.append(f"{np.datetime64(int(z.day[i]), 'D')},{r[i]:.6f},{btc[i]:.6f},{basket[i]:.6f},{cash[i]:.4f},{self.sys.brake[i]:.3f}")
         write_atomic(self._p("gunluk_getiri.csv"), "\n".join(rows) + "\n")
+
+    def _growth(self, core: np.ndarray, r: np.ndarray, btc: np.ndarray, basket: np.ndarray) -> dict:
+        """Öğrenen botların ekranı: okullar, ders defteri ve yıl yıl öğrenmeyen halle kıyas (kasa günleri hariç)."""
+        z, rows = self.zs, []
+        year = z.day.astype("datetime64[D]").astype("datetime64[Y]").astype(int) + 1970
+        keep = ~z.between(*sinav.KASA) & (np.arange(len(z.day)) >= zihin.WARMUP)
+        exam = z.between(*sinav.KURESEL_SINAV) | z.between(sinav.SINAV_START, "2100-01-01")
+        for y in np.unique(year[keep]):
+            q = keep & (year == y)
+            a, b = zihin.stats(core[q]), zihin.stats(r[q])
+            rows.append({"yil": int(y), "gun": int(q.sum()), "sinav": round(float(exam[q].mean()) * 100), "once": a["getiri"], "sistem": b["getiri"],
+                         "btc": zihin.stats(btc[q])["getiri"], "sepet": zihin.stats(basket[q])["getiri"], "dusus_once": a["dusus"], "dusus": b["dusus"]})
+        first = self.s.setdefault("ilk_gun", int(z.day[-1]))
+        return {"okul": len(self.s["okullar"]), "en_cok": MOST, "bot": len(self.s["okullar"]) * BOTS, "evrim": sum(o.changed for o, _ in self.sys.okul),
+                "yeni_gun": int((z.day > first).sum()), "yillar": rows, "defter": self.sys.ders.book(z.day)}
 
     def _relatives(self, team: str, now: np.ndarray) -> list[np.ndarray]:
         """Şans testinin ailesi: daha önce sınanan başka ekipler, bugünkü günlere hizalanmış."""
@@ -341,6 +383,14 @@ class Beyin:
         miss = [x["ad"] for x in ex["basamaklar"][i]["testler"] if not x["gecti"]]
         if miss:
             out.append(f"{i + 1}. basamakta takıldığı alanlar: {', '.join(miss)}.")
+        w = self.parts["ogrenen"]
+        used = [x for x in w["defter"] if x["durum"] == "uygulanıyor"]
+        out.append(f"{w['okul']} okulda {w['bot']} bot öğreniyor. Kendi çıkardığı {len(w['defter'])} dersin {len(used)} tanesini uyguluyor, "
+                   f"{sum(x['durum'] == 'bırakıldı' for x in w['defter'])} tanesini tutmadığı için bıraktı.")
+        fall = [x for x in self.parts["cokusler"]["liste"] if x["sinav"]]
+        if fall:
+            x = fall[-1]
+            out.append(f"Sınavdaki son büyük çöküşte BTC %{_tr(-x['btc'])} düşerken sistemin sonucu %{_tr(x['sistem'])} oldu.")
         bad = [x["ad"] for x in self.parts["hatalar"] if (x["sonra"] or 0) < -0.01]
         if bad:
             out.append(f"Hâlâ kaybettiği piyasa durumları: {' · '.join(bad)}.")
@@ -357,11 +407,11 @@ class Beyin:
     def screen(self) -> dict:
         """Ekranın öğrenme bölümleri (veri, haber ve raporları worker ekler)."""
         s, ex = self.s, self.exam
-        out = {"surum": 4, "nesil": {"no": s["no"], "denenen": s["denenen"], "eklenen": s["eklenen"], "cikan": s["ayrilan"],
+        out = {"surum": 5, "nesil": {"no": s["no"], "denenen": s["denenen"], "eklenen": s["eklenen"], "cikan": s["ayrilan"],
                                      "sn_deneme": round(self.speed, 4) or None, "gunluk": s["gunluk"][-20:], "egri": s["egri"], "kadro": []},
                "sinav": ex and {"seviye": ex["seviye"], "en_iyi": s["en_iyi"], "ts": ex["ts"], "sayi": len(s["sinavlar"]), "basamaklar": ex["basamaklar"]},
                "alanlar": ex["alanlar"] if ex else [], "kasa": s["kasa"] or {"acildi": False, "gecti": None, "metin": ""},
-               "bugun": None, "karne": None, "egriler": {}, "hatalar": [], "veri_karnesi": [], "dersler": []}
+               "bugun": None, "karne": None, "egriler": {}, "ogrenen": None, "cokusler": None, "hatalar": [], "veri_karnesi": [], "dersler": []}
         if self.ready:
             out.update(self.parts, dersler=self.lessons())
             out["nesil"]["kadro"] = self.staff()

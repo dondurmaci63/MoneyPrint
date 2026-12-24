@@ -1,4 +1,4 @@
-"""1.4.4 öngören sistem: geleceği görmeme, ekip hesabı, çırak kararları, sınav, hata defteri, kaldığı yerden sürme."""
+"""Öngören sistem: geleceği görmeme, ekip hesabı, çırak kararları, sınav, hata defteri, kaldığı yerden sürme."""
 
 import json
 import os
@@ -172,6 +172,8 @@ def test_joining_expert_leaves_the_past_untouched_and_state_survives_restart(bra
     assert x["katildi"] == day and x["gun"] == 100 and b.s["eklenen"] == 1 and not b.s["ciraklar"]
     np.testing.assert_allclose(b.sys.p[:-1, :-1], before[:-1], atol=1e-9)
     assert (b.sys.p[:-1, -1] == 0).all()
+    hidden = b.zs.day[b.zs.between(*sinav.KASA)]
+    assert len(hidden) and not any(set(q["gun"]) & set(hidden.tolist()) for q in b.family)  # kasa sonucu dosyaya yazılmaz
     assert len(b.family) == 2 and len(b.s["sinavlar"]) == 2  # değişen ekip yeniden sınanır, şans testi ikisini de sayar
     again = Beyin(b.dir, b.cache, NAMES)
     assert json.dumps(again.s) == json.dumps(b.s) and again.exam == json.loads(json.dumps(b.exam))
@@ -202,7 +204,7 @@ def test_search_never_stops_and_memory_stays_small(brain, mk, tmp_path, monkeypa
 
 # --- sınav --------------------------------------------------------------------------------
 def test_every_level_is_harder_than_the_one_before():
-    assert len(sinav.TESTS) == 17 and sinav.TESTS["sans"][2][-1] == 0.05
+    assert len(sinav.TESTS) == 19 and sinav.TESTS["sans"][2][-1] == 0.05
     for code, (_, _, lim) in sinav.TESTS.items():
         assert len(lim) == len(sinav.LEVELS) == 5
         assert list(lim) == sorted(set(lim), reverse=code in sinav.LESS), code
@@ -212,7 +214,7 @@ def test_level_counts_only_unbroken_steps_and_vault_waits(brain):
     step = lambda *ok: [{"gecti": x} for x in ok]  # noqa: E731
     assert sinav.level(step(True, True, False, True, True)) == 2 and sinav.level(step(False, True)) == 0
     e = brain.exam
-    assert [len(x["testler"]) for x in e["basamaklar"]] == [17] * 5
+    assert [len(x["testler"]) for x in e["basamaklar"]] == [19] * 5
     assert e["seviye"] == sinav.level(e["basamaklar"])
     assert e["seviye"] == 5 or brain.s["kasa"] is None
 
@@ -232,6 +234,22 @@ def test_vault_opens_once_after_the_last_level(brain, mk, tmp_path, monkeypatch)
 
 
 # --- hata defteri ---------------------------------------------------------------------------
+def test_closing_while_schools_live_stops_and_continues(brain, mk, tmp_path):
+    b = clone(brain, tmp_path)
+    b.cache = str(tmp_path / "taze")
+    calls = []
+
+    def tick(pct):
+        calls.append(pct)
+        if len(calls) > 30:
+            raise worker.Dur
+    with pytest.raises(worker.Dur):
+        b.yenile(mk, tick=tick)
+    assert not b.ready and 0 < calls[-1] < 100
+    b.yenile(mk)
+    np.testing.assert_allclose(b.sys.p, brain.sys.p, atol=1e-6)
+
+
 def test_mistake_book_tells_learned_from_not_learned():
     n = 1600
     x = np.zeros((n, 5))
@@ -263,7 +281,7 @@ def test_luck_test_stays_strict():
 def test_screen_is_complete_and_valid_json(brain):
     s = brain.screen()
     text = json.dumps(s, allow_nan=False)
-    assert len(text) < 400_000 and s["surum"] == 4 and len(s["nesil"]["kadro"]) >= len(nesil.CORE)
+    assert len(text) < 400_000 and s["surum"] == 5 and len(s["nesil"]["kadro"]) >= len(nesil.CORE)
     t = s["bugun"]
     assert abs(sum(x["pay"] for x in t["paylar"]) + t["dolar"] - 100) < 5 and 0 <= t["dolar"] <= 100 and t["neden"]
     assert len(s["hatalar"]) == 8 and s["veri_karnesi"] and s["egriler"]["sistem"]
@@ -290,11 +308,11 @@ def test_worker_learns_without_a_break_and_writes_reports(brain, mk, tmp_path, m
         lab.write_screen()
         e = json.loads(open(veri.screen_path(str(tmp_path)), encoding="utf-8").read(), parse_constant=pytest.fail)
         seen.append(e["is"]["is"].split(";")[0])
-    assert seen == ["Sistem yeni verilerle yenileniyor ve sınanıyor", *["Yeni uzmanlar deneniyor"] * 3]
-    assert lab.dir.endswith("ogrenme_1.4.4") and lab.brain.s["no"] == 3 and e["raporlar"]
+    assert seen == ["Öğrenen botlar günleri yaşıyor ve ders çıkarıyor", *["Yeni uzmanlar deneniyor"] * 3]
+    assert lab.dir.endswith("ogrenme_1.4.6") and lab.brain.s["no"] == 3 and e["raporlar"]
     assert len(wrote) == 2  # yenilenince ve sonra saatte bir
     for name in e["raporlar"]:
-        assert open(os.path.join(lab.dir, name), encoding="utf-8").read().startswith("# ")
+        assert open(os.path.join(lab.dir, *name.split("/")), encoding="utf-8").read().startswith("# ")
 
 
 def test_new_candles_are_asked_once_after_the_day_closes(tmp_path, monkeypatch):

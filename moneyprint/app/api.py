@@ -162,11 +162,11 @@ class Api:
 
     @_safe
     def lab_report(self, name):
-        """Rapor metni. Yalnızca gunluk/ ve haftalik/ içindeki .md dosyaları okunur."""
-        m = re.fullmatch(r"(gunluk|haftalik)/([\w-]+\.md)", str(name))
+        """Rapor metni. Yalnızca COKUS_RAPORU.md ile gunluk/ ve haftalik/ içindeki .md dosyaları okunur."""
+        m = re.fullmatch(r"(?:gunluk|haftalik)/[\w-]+\.md|COKUS_RAPORU\.md", str(name))
         if not m:
             raise ValueError("Rapor bulunamadı")
-        with open(os.path.join(self._service.lab.dir, *m.groups()), encoding="utf-8") as f:
+        with open(os.path.join(self._service.lab.dir, *m[0].split("/")), encoding="utf-8") as f:
             return f.read()
 
     @_safe

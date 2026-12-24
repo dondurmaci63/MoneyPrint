@@ -26,7 +26,7 @@ LATE_MS = 3_600_000
 
 class League:
     def __init__(self, folder: str):
-        self.dir = os.path.join(folder, "reports", "ogrenme_1.4.4")
+        self.dir = os.path.join(folder, "reports", "ogrenme_1.4.6")
         os.makedirs(self.dir, exist_ok=True)
         self.path = os.path.join(self.dir, "lig.json")
         self.state = read_json(self.path, {"botlar": [], "gorulen": {}, "yedek": [], "sayac": 0})

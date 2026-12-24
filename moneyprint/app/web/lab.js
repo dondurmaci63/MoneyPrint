@@ -1,11 +1,11 @@
 "use strict";
-// 1.4.4 ekranı. Yardımcılar ($, esc, nf, cls, call, toast, show, ts, TITLES) app.js'te.
+// 1.4.6 ekranı. Yardımcılar ($, esc, nf, cls, call, toast, show, ts, TITLES) app.js'te.
 const LAB_VIEWS = { train: renderToday, compare: renderGrowth, learn: renderMistakes, exam: renderExam, data: renderData };
 const LAB_TITLES = { train: "Bugün", compare: "Gelişim", learn: "Hata defteri", exam: "Sınav", data: "Veri ve raporlar" };
 const SERIES = { sistem: ["Sistem", "#f6b13a"], btc: ["BTC al-bekle", "#3987e5"], sepet: ["Sepet", "#199e70"] };
-let lab = null, curveHover = null, diaryAll = false;
+let lab = null, curveHover = null, diaryAll = false, bookAll = false;
 
-const E = () => (lab && lab.ekran && lab.ekran.surum === 4 ? lab.ekran : {});  // eski sürümün ekranı gösterilmez
+const E = () => (lab && lab.ekran && lab.ekran.surum === 5 ? lab.ekran : {});  // eski sürümün ekranı gösterilmez
 const p1 = (v, d = 1) => (v == null ? "—" : `${v > 0 ? "+" : ""}${nf(v, d)}%`);
 const signed = (v, d) => `<span class="${cls(v)}">${p1(v, d)}</span>`;
 const share = (v) => (v == null ? "—" : `%${nf(v, 0)}`);
@@ -80,6 +80,10 @@ function renderGrowth(e) {
   kpi("gTried", count(g.denenen), g.sn_deneme ? `saniyede ${nf(1 / g.sn_deneme, g.sn_deneme < 0.1 ? 0 : 1)} aday` : "");
   kpi("gIn", count(g.eklenen));
   kpi("gOut", count(g.cikan));
+  const o = e.ogrenen || {};
+  $("#learnHint").textContent = o.okul ? "Kararın yarısı uzman ekibinden, yarısı bu botlardan" : "";
+  $("#learnBox").innerHTML = box("okul", o.okul == null ? "—" : `${o.okul} / ${o.en_cok}`) + box("öğrenen bot", count(o.bot)) + box("yenilenen bot", count(o.evrim)) + box("bu sürümde yaşanan yeni gün", count(o.yeni_gun));
+  fill("yearTable", o.yillar, (r) => `<tr><td><b>${r.yil}</b><div class="muted small">${r.sinav >= 100 ? "sınav" : r.sinav > 0 ? "kısmen sınav" : ""}${r.gun < 360 ? ` ${nf(r.gun, 0)} gün` : ""}</div></td><td>${signed(r.once)}</td><td>${signed(r.sistem)}</td><td>${signed(r.sistem - r.once)}</td><td>${signed(r.btc)}</td><td>${signed(r.sepet)}</td><td>${share(r.dusus)}<div class="muted small">öğrenmeyen: ${share(r.dusus_once)}</div></td></tr>`);
   drawCurves();
   fill("teamTable", g.kadro, (r) => `<tr><td><b>${esc(r.ad)}</b></td><td>${esc(r.tur)}</td><td>${r.nesil == null ? "—" : nf(r.nesil, 0)}</td><td>${share(r.pay)}</td><td>${signed(r.katki)}</td></tr>`);
   fill("dataTable", e.veri_karnesi, (r) => `<tr><td><b>${esc(r.ad)}</b><div class="muted small">${esc(r.anlat)}</div></td><td>${count(r.uzman)}</td><td>${signed(r.katki)}</td><td>${signed(r.olmasa)}</td><td>${signed(r.sinav)}</td><td><span class="${DATA_STATE[r.durum] || "muted"}">${esc(r.durum || "henüz yok")}</span></td></tr>`);
@@ -146,6 +150,7 @@ function drawChart(cv, ser, fx, fy, tip, hover) {
 function renderMistakes(e) {
   $("#waitNote").textContent = waitText(e.bugun || {});
   fill("errorTable", e.hatalar, (r) => `<tr><td><b>${esc(r.ad)}</b><div class="muted small">${esc(r.anlat)}</div></td><td>${r.gun == null ? "—" : nf(r.gun, 0)}</td><td>${signed(r.ilk, 2)}</td><td>${signed(r.sonra, 2)}</td><td>${r.fren == null ? "—" : share(r.fren * 100)}</td><td class="wide">${esc(r.ders || "henüz yok")}</td></tr>`);
+  renderBook(e.ogrenen || {});
   items("lessons", e.dersler);
 }
 
@@ -159,7 +164,23 @@ function renderExam(e) {
   }).join("");
   $("#vault").innerHTML = `<b>Saklı son sınav:</b> ${!k ? "henüz yok" : `${k.acildi ? verdict(k.gecti, "✓ açıldı, geçti", "✗ açıldı, kaldı") : "kapalı, henüz açılmadı"}. ${esc(k.metin)}`}`;
   $("#steps").innerHTML = steps.map((s) => `<div class="card"><div class="card-head"><h3>${s.no}. ${esc(s.ad)}</h3>${verdict(s.gecti)}</div><div class="tests">${(s.testler || []).map((t) => `<div class="${t.gecti ? "ok" : t.gecti === false ? "fail" : ""}"><b>${t.gecti ? "✓" : t.gecti === false ? "✗" : "○"} ${esc(t.ad)}</b>${esc(t.anlat)}<span class="small">Sonuç: <b>${esc(t.deger ?? "—")}</b> · Gereken: ${esc(t.esik ?? "—")}</span></div>`).join("") || none()}</div></div>`).join("") || `<div class="card">${none("İlk sınav yapılınca testler burada görünür.")}</div>`;
+  renderCrashes(e.cokusler || {});
   fill("areaTable", e.alanlar, (r) => `<tr><td><b>${esc(r.ad)}</b><div class="muted small">${esc(r.anlat)}</div></td><td>${signed(r.sistem)}</td><td>${signed(r.btc)}</td><td>${signed(r.sepet)}</td><td>${verdict(r.gecti)}</td></tr>`);
+}
+
+const BOOK_STATE = { "uygulanıyor": "pos", "bırakıldı": "muted" };
+function renderBook(o) {
+  const all = o.defter || [], on = all.filter((r) => r.durum === "uygulanıyor").length;
+  $("#bookHint").textContent = all.length ? `${all.length} ders, ${on} tanesi uygulanıyor` : "";
+  fill("bookTable", bookAll ? all : all.slice(0, 8), (r) => `<tr><td class="wide">${esc(r.ders)}${r.bugun ? ' <b class="pos small">bugün geçerli</b>' : ""}</td><td>${date(r.ogrenildi * 864e5)}</td><td>${nf(r.gun, 0)}</td><td>${`<span class="${cls(r.fayda)}">${r.fayda > 0 ? "+" : ""}${nf(r.fayda, 1)}</span>`}</td><td>${share(r.guc)}</td><td><span class="${BOOK_STATE[r.durum] || ""}">${esc(r.durum)}</span></td></tr>`);
+  $("#bookMore").classList.toggle("hidden", all.length <= 8);
+  $("#bookMore").textContent = bookAll ? "Kısalt" : "Hepsini göster";
+}
+
+const back = (v, hid) => (v == null ? (hid ? "devamı saklı" : "henüz dönmedi") : v === 0 ? "hiç eksiye düşmedi" : `${nf(v, 0)} günde`);
+function renderCrashes(c) {
+  fill("crashTable", c.liste && [...c.liste].reverse(), (r) => `<tr><td><b>${date(r.bas * 864e5)} / ${date(r.dip * 864e5)}</b><div class="muted small">${r.sinav ? "sınav" : "eğitim"}, ${nf(r.gun, 0)} gün</div></td><td>${signed(r.btc)}</td><td>${signed(r.sepet)}</td><td><b>${signed(r.sistem)}</b><div class="muted small">öğrenmeyen: ${p1(r.cekirdek)}</div></td><td>${share(r.dusus)}</td><td>${share(r.dolar)}</td><td>${back(r.donus, r.sakli)}<div class="muted small">BTC: ${back(r.donus_btc, r.sakli)}</div></td></tr>`);
+  $("#crashNight").textContent = c.gece == null ? "" : `Bu gece bütün coinler %30 düşse bugünkü dağılımla kayıp yaklaşık %${nf(c.gece, 1)} olurdu. Ayrıntısı "Çöküş raporu"nda.`;
 }
 
 // ---------- veri ve raporlar ----------
@@ -192,7 +213,7 @@ function renderData(e) {
   fill("sourceTable", e.kaynaklar, (k) => `<tr><td><b>${esc(k.baslik)}</b></td><td>${nf(k.gun, 0)}</td><td>${day(k.ilk)}</td><td>${k.son ? day(k.son) : k.hata ? `<span class="muted">${esc(k.hata)}, yeniden denenecek</span>` : "sırada"}</td></tr>`);
   const wait = Math.max(1, Math.ceil(((h.tekrar || 0) - Date.now() / 1000) / 60));
   $("#newsErr").textContent = h.hata ? `Haber tonu kaynağı (GDELT) şu an ${h.hata === "yoğun" ? "yoğun" : "yanıt vermiyor"}. Yaklaşık ${wait} dakika sonra kendiliğinden yeniden denenecek, öğrenme bu sırada sürüyor.` : h.gecmis_gun || !e.haber ? "" : "Haber tonu geçmişi birazdan inecek.";
-  $("#reportList").innerHTML = (e.raporlar || []).map((r) => `<button class="chip ${r === openReport ? "on" : ""}" data-r="${esc(r)}">${esc(r.replace("haftalik/", "Haftalık ").replace("gunluk/", "Günlük ").replace(".md", ""))}</button>`).join("") || `<span class="muted">Henüz rapor yok.</span>`;
+  $("#reportList").innerHTML = (e.raporlar || []).map((r) => `<button class="chip ${r === openReport ? "on" : ""}" data-r="${esc(r)}">${esc(r.replace("COKUS_RAPORU", "Çöküş raporu").replace("haftalik/", "Haftalık ").replace("gunluk/", "Günlük ").replace(".md", ""))}</button>`).join("") || `<span class="muted">Henüz rapor yok.</span>`;
   const ns = h.liste || [], up = ns.filter((n) => n.score > 0.1).length, down = ns.filter((n) => n.score < -0.1).length;
   $("#newsMood").textContent = ns.length ? `Son ${ns.length} haber: ${up} olumlu, ${down} olumsuz, ${ns.length - up - down} nötr` : "";
   $("#labNews").innerHTML = ns.slice(0, 15).map((n) => `<div class="li"><div class="li-main"><div class="li-title">${safeUrl(n.url) ? `<a href="${esc(safeUrl(n.url))}" target="_blank" rel="noopener">${esc(n.title)}</a>` : esc(n.title)}</div><div class="li-sub">${esc(n.source)}, ${ago(n.published)}</div></div><span class="senti ${n.score > 0.1 ? "p" : n.score < -0.1 ? "n" : "z"}">${n.score > 0.1 ? "olumlu" : n.score < -0.1 ? "olumsuz" : "nötr"}</span></div>`).join("") || `<div class="empty">Haberler toplanıyor.</div>`;
@@ -210,6 +231,7 @@ function initLab() {
   }));
   $("#power").addEventListener("click", act(async (e) => { const v = e.target.dataset.v; if (v) { await call("lab_power", v); await labPoll(); } }));
   $("#diaryMore").addEventListener("click", () => { diaryAll = !diaryAll; renderLab(); });
+  $("#bookMore").addEventListener("click", () => { bookAll = !bookAll; renderLab(); });
   $("#curveChart").addEventListener("mousemove", (e) => { curveHover = e.offsetX; drawCurves(); });
   $("#curveChart").addEventListener("mouseleave", () => { curveHover = null; drawCurves(); });
   $("#openLab").addEventListener("click", act(() => call("open_folder", "reports")));
