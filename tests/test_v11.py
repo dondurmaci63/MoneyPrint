@@ -1,16 +1,13 @@
 import dataclasses
-import time
 
 import pytest
 
-from moneyprint.app import market_data, secure, updater
-from moneyprint.app.service import Service
+from moneyprint.app import secure, updater
 from moneyprint.broker import PaperBroker
 from moneyprint.config import Settings
 from moneyprint.engine import Engine
 from moneyprint.models import Candle, Position
 from moneyprint.strategy import BreakoutStrategy, MeanReversionStrategy, TrendStrategy, make_strategy
-from tests.test_app import synthetic
 from tests.test_core import HOUR, make_candles
 
 
@@ -112,18 +109,6 @@ class R:
         return self._d
 
 
-def test_fear_greed_parse_and_multiplier():
-    class S:
-        def get(self, *a, **k):
-            return R({"data": [{"value": "82", "value_classification": "Extreme Greed", "timestamp": "200"},
-                               {"value": "60", "value_classification": "Greed", "timestamp": "100"}]})
-
-    fg = market_data.fetch_fear_greed(S())
-    assert fg["value"] == 82 and fg["label"] == "Aşırı açgözlülük" and fg["history"][0] == (100, 60)
-    assert market_data.risk_multiplier(82) == 0.5
-    assert market_data.risk_multiplier(50) == 1.0
-
-
 # --- güvenlik -------------------------------------------------------------------------
 def test_secure_passthrough_off_windows():
     assert secure.protect("abc") == "abc" or secure.protect("abc").startswith(secure.PREFIX)
@@ -157,29 +142,3 @@ def test_file_sha256(tmp_path):
     p.write_bytes(b"moneyprint")
     import hashlib
     assert updater.file_sha256(str(p)) == hashlib.sha256(b"moneyprint").hexdigest()
-
-
-# --- servis: saatlik yenileme, acil durdur, kilit -------------------------------------
-def test_refresh_panic_unlock(tmp_path):
-    data = {"BTC_TRY": synthetic(800, 1), "ETH_TRY": synthetic(800, 2)}
-
-    class S:
-        def get(self, url, *a, **k):
-            return R({"data": [{"value": "85", "value_classification": "Extreme Greed", "timestamp": "1"}]})
-
-    svc = Service(str(tmp_path), fetchers={"crypto": lambda s, i: data[s]}, news_session=S())
-    svc._build_runners()
-    res = svc.refresh_data()
-    assert res["candles"] >= 1500 and res["fear_greed"] == 85
-    assert svc.runners["crypto"].settings.risk_multiplier == 0.5
-    r = svc.runners["crypto"]
-    r.tick()
-    r.engine.positions["BTC_TRY"] = Position("BTC_TRY", 1, 100, 90, 120, 0, 100)
-    r.engine.broker.cash -= 100
-    r.engine.killed = True
-    r.save()
-    assert svc.panic() == 1 and not r.engine.positions
-    svc.unlock()
-    st = svc.store.read_json("state_crypto_paper.json", {})
-    assert st["protections"]["killed"] is False
-    assert svc.state()["fear_greed"]["value"] == 85

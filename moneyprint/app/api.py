@@ -5,8 +5,6 @@ from __future__ import annotations
 import json
 import logging
 import os
-import re
-import zipfile
 import threading
 import time
 
@@ -44,27 +42,6 @@ def remember_data_folder(folder: str) -> None:
         json.dump({"data_folder": folder}, f)
 
 
-def make_package(folder: str, reports: str) -> str:
-    """Raporlar, veri kalitesi, haber geçmişi ve öğrenme günlüğü. Ayarlar ve anahtarlar pakete girmez."""
-    files = [(os.path.join(d, n), os.path.relpath(os.path.join(d, n), reports)) for d, _, ns in os.walk(reports)
-             for n in ns if n.endswith((".md", ".csv", ".json")) and n != "kontrol.json"]
-    old = sorted(n for _, n in files if n.startswith("sinavlar"))[:-10]  # son 10 sınav yeter
-    files = [x for x in files if x[1] not in old]
-    data = os.path.join(folder, "veri_seti_1.4")
-    files += [(os.path.join(data, "kalite.csv"), "veri/kalite.csv"),
-              (os.path.join(folder, "logs", "ogrenme.log"), "ogrenme.log")]
-    news = os.path.join(data, "haber")
-    files += [(os.path.join(news, n), f"haber/{n}") for n in (os.listdir(news) if os.path.isdir(news) else [])
-              if n.endswith(".csv")]
-    out = os.path.join(folder, "reports", "claude_paketi", f"moneyprint-analiz-{time.strftime('%Y-%m-%d-%H%M')}.zip")
-    os.makedirs(os.path.dirname(out), exist_ok=True)
-    with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:
-        for src, name in files:
-            if os.path.exists(src):
-                z.write(src, name)
-    return out
-
-
 def _safe(fn):
     def wrapper(self, *args, **kwargs):
         try:
@@ -80,9 +57,10 @@ class Api:
     # Önemli: pywebview js_api nesnesinin "_" ile başlamayan tüm alanlarını özyinelemeli tarar.
     # Pencere (Windows'ta .NET nesneleri) ve servis burada açık alan olursa tarama arayüz
     # iş parçacığını kilitler: "yanıt vermiyor" ve hiçbir tuş çalışmaz. Bu yüzden hepsi "_" ile başlar.
-    def __init__(self, folder: str | None = None):
+    def __init__(self, folder: str | None = None, motor_kur=None, haber_kur=None):
         self._folder = folder or default_data_folder()
-        self._service = Service(self._folder)
+        self._kur = {"motor_kur": motor_kur, "haber_kur": haber_kur}
+        self._service = Service(self._folder, **self._kur)
         self._quitting = False
         self._window = None  # ana pencere (main.py atar)
         self._mini = None  # kapatınca kalan küçük pencere
@@ -95,6 +73,10 @@ class Api:
     @_safe
     def state(self):
         return self._service.state()
+
+    @_safe
+    def mini(self):
+        return self._service.mini()
 
     @_safe
     def get_settings(self):
@@ -115,20 +97,8 @@ class Api:
         return True
 
     @_safe
-    def refresh_news(self):
-        return self._service.refresh_news()
-
-    @_safe
-    def optimize(self):
-        return self._service.run_optimize_async()
-
-    @_safe
     def test_telegram(self):
-        self._service._telegram.token = self._service.secrets.get("telegram_token", "")
-        self._service._telegram.chat_id = self._service.secrets.get("telegram_chat_id", "")
-        if not self._service._telegram.enabled:
-            raise ValueError("Önce Telegram token ve chat id gir.")
-        self._service._telegram("✅ MoneyPrint test mesajı")
+        self._service.test_telegram()
         return True
 
     @_safe
@@ -140,11 +110,10 @@ class Api:
             return {"folder": self._folder, "changed": False}
         new = res[0] if isinstance(res, (list, tuple)) else res
         was_running = self._service.running
-        self._service.shutdown()
-        self._service.store.close()
+        self._service.close()
         self._folder = new
         remember_data_folder(new)
-        self._service = Service(new)
+        self._service = Service(new, **self._kur)
         self._service.resume()
         if was_running:
             self._service.start()
@@ -153,75 +122,16 @@ class Api:
     @_safe
     def open_folder(self, sub=""):
         # yalnızca bilinen alt klasör: arayüzden gelen yol doğrudan açılmaz
-        path = {"reports": self._service.lab.dir, "data": os.path.join(self._folder, "veri_seti_1.4")}.get(
-            sub, self._folder)
+        path = os.path.join(self._folder, sub) if sub in ("canli", "logs", "reports") else self._folder
         path = path if os.path.isdir(path) else self._folder
         if hasattr(os, "startfile"):
             os.startfile(path)  # noqa: S606 - Windows gezgini
         return self._folder
 
-    @_safe
-    def lab_report(self, name):
-        """Rapor metni. Yalnızca COKUS_RAPORU.md ile gunluk/ ve haftalik/ içindeki .md dosyaları okunur."""
-        m = re.fullmatch(r"(?:gunluk|haftalik)/[\w-]+\.md|COKUS_RAPORU\.md", str(name))
-        if not m:
-            raise ValueError("Rapor bulunamadı")
-        with open(os.path.join(self._service.lab.dir, *m[0].split("/")), encoding="utf-8") as f:
-            return f.read()
-
-    @_safe
-    def lab_package(self):
-        """Analiz için bütün raporları tek zip dosyasında toplar ve klasörü açar. Hiçbir yere göndermez."""
-        path = make_package(self._folder, self._service.lab.dir)
-        if hasattr(os, "startfile"):
-            os.startfile(os.path.dirname(path))  # noqa: S606 - Windows gezgini
-        return path
-
-    @_safe
-    def refresh_data(self):
-        return self._service.refresh_data()
-
-    @_safe
-    def panic(self):
-        return self._service.panic()
-
-    @_safe
-    def unlock(self):
-        return self._service.unlock()
-
-    @_safe
-    def sync_dataset(self):
-        return self._service.sync_dataset_async()
-
-    @_safe
-    def run_history_test(self, start_year=None):
-        return self._service.run_history_test_async(int(start_year) if start_year else None)
-
-    # --- öğrenme modu ---
-    @_safe
-    def lab(self):
-        return self._service.lab.screen()
-
-    @_safe
-    def lab_mini(self):
-        return self._service.lab.mini()
-
-    @_safe
-    def lab_on(self, on):
-        return self._service.lab.set_on(bool(on))
-
-    @_safe
-    def lab_power(self, power):
-        return self._service.lab.set_power(str(power))
-
-    @_safe
-    def set_autostart(self, on):
-        return self._service.save_settings({"autostart": bool(on)})["settings"]["autostart"]
-
     # --- pencere ---
     def _background(self) -> bool:
         """Ana pencere kapatılınca küçük pencerede sürecek bir iş var mı?"""
-        return self._service.lab.on or self._service.running
+        return self._service.running
 
     @_safe
     def to_mini(self):
@@ -258,10 +168,6 @@ class Api:
         return True
 
     @_safe
-    def best_settings(self, answers, apply=False):
-        return self._service.best_settings(answers or {}, bool(apply))
-
-    @_safe
     def check_update(self):
         return updater.check()
 
@@ -279,6 +185,7 @@ class Api:
                 os._exit(0)  # betik eski exe kapanınca yenisini açar
             except Exception as exc:  # noqa: BLE001
                 self._update_progress.update(active=False, error=str(exc))
+                self._service.resume()  # güncelleme olmadı: bot kaldığı gibi sürsün
 
         threading.Thread(target=worker, daemon=True).start()
         return True
