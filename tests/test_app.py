@@ -1,15 +1,21 @@
+import json
 import math
+import os
 import random
+import socket
+import threading
 import time
 
 import pytest
 
+from moneyprint import __version__
 from moneyprint.app import news as newsmod
-from moneyprint.app import optimizer, updater
+from moneyprint.app import secure, updater
+from moneyprint.app.api import Api
+from moneyprint.app.main import listen_for_second, show_running_app
 from moneyprint.app.service import Service
-from moneyprint.app.settings import DEFAULTS, engine_settings, strategy_params, validate
+from moneyprint.app.settings import ayar, validate
 from moneyprint.app.storage import DataStore
-from moneyprint.config import Settings
 from tests.test_core import make_candles
 
 
@@ -24,31 +30,210 @@ def synthetic(n=1200, seed=1, drift=0.0005):
     return make_candles(closes, start=start)
 
 
-# --- ayarlar -----------------------------------------------------------------
-def test_validate_clamps_and_defaults():
-    s = validate({"market": "xyz", "risk": {"risk_per_trade": 0.5, "reinvest_ratio": 3},
-                  "crypto": {"symbols": [" btc_try ", ""]}})
-    assert s["market"] == "crypto"
-    assert s["risk"]["risk_per_trade"] == 0.05
-    assert s["risk"]["reinvest_ratio"] == 1.0
-    assert s["crypto"]["symbols"] == ["BTC_TRY"]
-    assert s["news"]["rss"]  # varsayılanlar korunur
+# --- ayarlar -------------------------------------------------------------------
+def test_validate_defaults_and_bad_hours():
+    s = validate({})
+    assert ayar(s) == {"saat_bas": 9, "saat_son": 24, "butce": 10_000}
+    assert s["bot_acik"] and not s["notify"]["telegram"] and not s["autostart"]
+    for bad in ({"saat_bas": 12, "saat_son": 12}, {"saat_bas": -1}, {"saat_son": 25}, {"saat_bas": "x"}, {"saat_bas": None}):
+        assert ayar(validate(bad)) == ayar(s)
+    assert validate({"notify": "x"})["notify"] == {"telegram": False}
 
 
-def test_optimized_params_used_only_when_auto():
-    app = validate({"settings_version": 3, "optimized": {"crypto": {"ema_fast": 8}}})
-    assert strategy_params(app, "crypto")["ema_fast"] == 8
-    app["auto_optimize"] = False
-    assert strategy_params(app, "crypto")["ema_fast"] == DEFAULTS["strategy"]["ema_fast"]
+# --- sahte motor ve haber -----------------------------------------------------------
+class FakeMotor:
+    made: list = []
+
+    def __init__(self, klasor, fiyat, haber, bildir, ayar):
+        self.ayar, self.steps, self.fail = ayar, 0, False
+        FakeMotor.made.append(self)
+
+    def adim(self, now):
+        self.steps += 1
+        if self.fail:
+            raise RuntimeError("fiyat alınamadı")
+
+    def durum(self):
+        return {"ts": self.steps, "hata": "", "cuzdan": {"toplam": 10_100.0, "getiri": 1.0, "acik": [{"coin": "BTC"}]}}
+
+    def ilgi(self):
+        return {"BTC"}, {"ETH"}
 
 
-def test_crypto_only_and_try_pairs():
-    app = validate({"mode": "live", "market": "both", "stock": {"symbols": ["THYAO"]}})
-    assert app["market"] == "crypto" and "stock" not in app
-    assert engine_settings(app, {}, "crypto", None).is_live
-    assert all(x.endswith("_TRY") for x in DEFAULTS["crypto"]["symbols"])
+class FakeHaber:
+    def __init__(self, klasor, bildir=None):
+        self.calls = []
+
+    def adim(self, now, elde, aday):
+        self.calls.append((elde, aday))
+
+    def akis(self, n):
+        return [{"id": "1", "baslik": "x"}]
+
+    def kaynaklar(self):
+        return [{"ad": "k", "son": 0, "hata": "", "gecikme_dk": 0}]
+
+
+@pytest.fixture
+def make(tmp_path):
+    made = []
+
+    def build():
+        svc = Service(str(tmp_path), motor_kur=FakeMotor, haber_kur=FakeHaber)
+        made.append(svc)
+        return svc
+
+    FakeMotor.made = []
+    yield build
+    for svc in made:
+        svc.close()
+
+
+def wait(cond, timeout=5):
+    end = time.time() + timeout
+    while not cond():
+        assert time.time() < end, "zaman aşımı"
+        time.sleep(0.01)
+
+
+# --- servis --------------------------------------------------------------------------
+def test_start_stop_threads_and_state(make):
+    svc = make()
+    svc.resume()
+    wait(lambda: svc.motor.steps and svc.haber.calls)
+    st = svc.state()
+    assert st["running"] and st["durum"]["ts"] >= 1 and st["haberler"] and st["kaynaklar"]
+    assert svc.mini() == {"running": True, "hata": "", "toplam": 10_100.0, "getiri": 1.0, "acik": 1}
+    svc.stop()
+    assert not svc.state()["running"] and not svc.app["bot_acik"]
+    threads = list(svc._threads)
+    svc.shutdown()
+    assert not any(t.is_alive() for t in threads)
+
+
+def test_stopped_choice_is_remembered_and_news_still_read(make):
+    make().stop()
+    svc = make()
+    svc.resume()
+    wait(lambda: svc.haber.calls)
+    time.sleep(0.05)
+    assert not svc.running and svc.motor.steps == 0
+
+
+def test_motor_error_is_shown_not_fatal(make):
+    svc = make()
+    svc.motor.fail = True
+    svc.resume()
+    wait(lambda: svc.state()["hata"])
+    assert "fiyat alınamadı" in svc.mini()["hata"]
+    assert any(t.name == "moneyprint-bot" and t.is_alive() for t in svc._threads)
+
+
+def test_hours_change_rebuilds_motor(make):
+    svc = make()
+    svc.save_settings({"autostart": False})
+    assert len(FakeMotor.made) == 1
+    svc.save_settings({"saat_bas": 10, "saat_son": 22})
+    assert len(FakeMotor.made) == 2 and svc.motor.ayar == {"saat_bas": 10, "saat_son": 22, "butce": 10_000}
     with pytest.raises(ValueError):
-        validate({"crypto": {"symbols": ["BTC_USDT"]}})  # Binance TR'de USDT paritesi yok
+        svc.save_settings({"saat_bas": 23, "saat_son": 8})
+    assert svc.app["saat_bas"] == 10 and len(FakeMotor.made) == 2
+
+
+def test_old_settings_and_exchange_keys_survive(tmp_path, make):
+    old = {"settings_version": 3, "mode": "live", "market": "crypto", "crypto": {"budget": 5000},
+           "notify": {"telegram": True}}
+    keys = {"binance_tr_api_key": "ANAHTAR", "binance_tr_api_secret": "GIZLI", "telegram_token": "123456:abcdef"}
+    (tmp_path / "settings.json").write_text(json.dumps(old), encoding="utf-8")
+    (tmp_path / "secrets.json").write_text(json.dumps(keys), encoding="utf-8")
+    svc = make()
+    svc.save_settings({"saat_bas": 8}, {"telegram_token": "••••cdef", "telegram_chat_id": "42", "binance_tr_api_key": "x"})
+    saved = json.loads((tmp_path / "settings.json").read_text(encoding="utf-8"))
+    assert saved["mode"] == "live" and saved["crypto"] == {"budget": 5000} and saved["saat_bas"] == 8
+    stored = json.loads((tmp_path / "secrets.json").read_text(encoding="utf-8"))
+    assert {k: secure.unprotect(stored[k]) for k in stored} == {**keys, "telegram_chat_id": "42"}
+    shown = svc.get_settings()["secrets"]
+    assert set(shown) == {"telegram_token", "telegram_chat_id"} and shown["telegram_token"] == "••••cdef"
+
+
+def test_broken_settings_file_is_kept(tmp_path, make):
+    (tmp_path / "settings.json").write_text("{bozuk", encoding="utf-8")
+    assert make().app["saat_bas"] == 9
+    assert next(tmp_path.glob("settings.json.bozuk-*")).read_text(encoding="utf-8") == "{bozuk"
+
+
+def test_telegram_token_never_reaches_logs(tmp_path, make):
+    svc = make()
+    svc.save_settings({}, {"telegram_token": "123456:GIZLITOKEN"})
+    import logging
+    logging.getLogger("moneyprint").warning("hata: %s", "https://api.telegram.org/bot123456:GIZLITOKEN/sendMessage")
+    assert "GIZLITOKEN" not in json.dumps(svc.state())
+    assert "GIZLITOKEN" not in (tmp_path / "logs" / "moneyprint.log").read_text(encoding="utf-8")
+
+
+def test_old_learning_summary_is_written_once(tmp_path, make):
+    for name, gun in (("ogrenme", 1), ("ogrenme_1.4.6", 7)):
+        d = tmp_path / "reports" / name
+        d.mkdir(parents=True)
+        (d / "son_durum.json").write_text(json.dumps({"ts": 1_790_000_000, "karne": {"n": gun}}), encoding="utf-8")
+    make()
+    out = tmp_path / "reports" / "ogrenme_son_durum.md"
+    assert "Tahmin sayılan gün: 7" in out.read_text(encoding="utf-8")
+    out.write_text("elle", encoding="utf-8")
+    make()
+    assert out.read_text(encoding="utf-8") == "elle"
+    assert (tmp_path / "reports" / "ogrenme" / "son_durum.json").exists()
+
+
+def test_no_learning_folder_no_summary(tmp_path, make):
+    make()
+    assert not (tmp_path / "reports" / "ogrenme_son_durum.md").exists()
+
+
+# --- arayüz ve paket ---------------------------------------------------------------
+def test_js_api_exposes_only_methods(tmp_path):
+    api = Api(str(tmp_path), motor_kur=FakeMotor, haber_kur=FakeHaber)
+    try:
+        public = [n for n in dir(api) if not n.startswith("_")]
+        assert all(callable(getattr(api, n)) for n in public)
+        assert api.state()["ok"] and api.mini()["ok"] and api.version()["data"]["version"] == __version__
+        assert not api.save_settings({"saat_bas": 30})["ok"]
+        assert api.open_folder("..")["data"] == str(tmp_path)  # bilinmeyen yol açılmaz
+    finally:
+        api._service.close()
+
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+
+def read(*parts):
+    with open(os.path.join(ROOT, *parts), encoding="utf-8") as f:
+        return f.read()
+
+
+def test_version_screens_and_packaged_files():
+    assert __version__ == "2.0.0"
+    html = read("moneyprint", "app", "web", "index.html")
+    assert [v for v in ("piyasa", "cuzdan", "haber", "karne", "ayar") if f'data-view="{v}"' in html] \
+        == ["piyasa", "cuzdan", "haber", "karne", "ayar"]
+    release = read(".github", "workflows", "release.yml")
+    assert "moneyprint/canli/kimlik.json;moneyprint/canli" in release
+    assert "moneyprint/lab" not in release and "ogrenme-test" not in release
+    assert "numpy" not in read("requirements.txt")
+
+
+def test_second_launch_shows_first_window():
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        port = s.getsockname()[1]
+    assert not show_running_app(port)
+    shown = threading.Event()
+    srv = listen_for_second(shown.set, port)
+    try:
+        assert show_running_app(port)
+        assert shown.wait(2)
+    finally:
+        srv.close()
 
 
 # --- haberler ------------------------------------------------------------------
@@ -128,23 +313,6 @@ def test_storage_roundtrip(tmp_path):
                           "assets": ["BTC"]}]) == 0
 
 
-# --- optimizasyon ----------------------------------------------------------------
-def test_optimizer_returns_valid_params():
-    data = {"X": synthetic(1500)}
-    cur = dict(DEFAULTS["strategy"])
-    res = optimizer.optimize(Settings(), data, cur, trials=12, seed=3)
-    assert res.params.get("strategy_name") in ("regime", "trend", "meanrev", "breakout")
-    if res.params["strategy_name"] == "trend":
-        assert res.params["ema_fast"] < res.params["ema_slow"]
-    if not res.adopted:
-        assert res.params == cur
-
-
-def test_optimizer_needs_data():
-    res = optimizer.optimize(Settings(), {"X": synthetic(100)}, dict(DEFAULTS["strategy"]))
-    assert not res.adopted and "veri" in res.note
-
-
 # --- güncelleme ------------------------------------------------------------------
 def test_version_compare():
     assert updater.parse_version("v1.2.0") > updater.parse_version("1.1.9")
@@ -174,40 +342,3 @@ def test_update_check(monkeypatch):
 def test_download_refuses_when_not_frozen():
     with pytest.raises(RuntimeError):
         updater.download_and_restart("https://x", "https://y")
-
-
-# --- servis ------------------------------------------------------------------------
-def test_service_end_to_end(tmp_path):
-    data = {"BTC_TRY": synthetic(1200, 1), "ETH_TRY": synthetic(1200, 2)}
-    fetch = lambda sym, interval: data[sym]  # noqa: E731
-    svc = Service(str(tmp_path), fetchers={"crypto": fetch}, news_session=Sess())
-    svc.save_settings({"crypto": {"symbols": ["BTC_TRY", "ETH_TRY"]},
-                       "news": {"rss": ["https://ok.test/rss"], "every_minutes": 999}})
-    svc._build_runners()
-    for r in svc.runners.values():
-        r.tick()
-    svc.refresh_news()
-    st = svc.state()
-    assert set(st["markets"]) == {"crypto"}
-    assert st["markets"]["crypto"]["params"]["strategy_name"] == "regime"
-    assert st["markets"]["crypto"]["prices"]["BTC_TRY"]["price"] > 0
-    assert st["news"]
-    assert (tmp_path / "settings.json").exists() and (tmp_path / "moneyprint.db").exists()
-
-    svc._optimize_all()
-    assert svc.store.query("SELECT COUNT(*) AS n FROM optimizations")[0]["n"] == 1
-    assert not svc.opt_status["running"]
-
-
-def test_service_live_requires_key(tmp_path):
-    svc = Service(str(tmp_path))
-    with pytest.raises(ValueError):
-        svc.save_settings({"mode": "live"})
-
-
-def test_secrets_masked(tmp_path):
-    svc = Service(str(tmp_path))
-    svc.save_settings({}, {"telegram_token": "123456789:ABCDEF"})
-    assert svc.get_settings()["secrets"]["telegram_token"] == "••••CDEF"
-    svc.save_settings({}, {"telegram_token": "••••CDEF"})  # maskeli değer geri gelirse eskisi korunur
-    assert svc.secrets["telegram_token"] == "123456789:ABCDEF"

@@ -71,25 +71,25 @@ def _wait(check, seconds: float = 40) -> bool:
 
 
 def _selftest(window, api, path: str) -> None:
-    """CI: gerçek pencerede tuşlara basar; arayüz, küçük pencere ve öğrenme süreci çalışıyor mu dosyaya yazar."""
+    """CI: gerçek pencerede tuşlara basar; ekranlar, küçük pencere ve pakete giren coin listesi çalışıyor mu."""
     result = {"ok": False}
     try:
-        result["yuklendi"] = _wait(lambda: window.evaluate_js("window.labReady === true"))
-        views = ["learn", "exam", "compare", "data", "train"]
+        from moneyprint.canli.kimlik import coinler
+
+        result["coin"] = len(coinler())
+        result["yuklendi"] = _wait(lambda: window.evaluate_js("window.appReady === true"))
+        views = ["cuzdan", "haber", "karne", "ayar", "piyasa"]
         titles = window.evaluate_js(json.dumps(views) + """.map((v) => {
             document.querySelector(`.nav-item[data-view=${v}]`).click();
             return document.querySelector("#viewTitle").textContent;
         })""")
         result.update(titles=titles, version=window.evaluate_js("document.querySelector('#version').textContent"))
-        api._service.lab.set_on(True)
-        result["surec"] = _wait(lambda: (api._service.lab.screen()["ekran"] or {}).get("ts", 0) > 0
-                                and api._service.lab.running())
         api.to_mini()
         result["mini"] = _wait(lambda: api._mini.evaluate_js("window.miniReady === true"), 15)
         api.to_main()
         time.sleep(1)
-        result["ok"] = (titles == ["Hata defteri", "Sınav", "Gelişim", "Veri ve raporlar", "Bugün"]
-                        and result["version"] != "v…" and result["surec"] and result["mini"])
+        result["ok"] = (titles == ["Sahte cüzdan", "Haberler", "Test karnesi", "Ayarlar", "Piyasa"]
+                        and result["version"] != "v…" and result["coin"] > 0 and result["mini"])
     except Exception as exc:  # noqa: BLE001
         import traceback
         result.update(error=str(exc), iz=traceback.format_exc()[-1500:])
@@ -149,7 +149,7 @@ def main() -> None:
     single = None if selftest else listen_for_second(lambda: api._show(mini=False))
 
     def on_closing():
-        # Ana pencere kapanınca öğrenme küçük pencerede sürer; tam çıkış için "Çıkış" düğmesi var.
+        # Ana pencere kapanınca bot küçük pencerede sürer; tam çıkış için "Çıkış" düğmesi var.
         if api._background() and not api._quitting:
             api._show(mini=True)
             return False

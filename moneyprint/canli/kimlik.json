@@ -1,0 +1,646 @@
+{
+  "BTC": {
+    "ad": "Bitcoin",
+    "proje": "Bitcoin",
+    "kurucular": [
+      "Satoshi Nakamoto"
+    ],
+    "kurum": "",
+    "resmi": {
+      "site": "https://bitcoin.org",
+      "blog_rss": "",
+      "telegram": "",
+      "github": "bitcoin/bitcoin"
+    },
+    "kelimeler": [
+      "bitcoin"
+    ],
+    "dogrulandi": "2026-12-25",
+    "kaynak": [
+      "https://bitcoin.org",
+      "https://github.com/bitcoin/bitcoin"
+    ]
+  },
+  "ETH": {
+    "ad": "Ethereum",
+    "proje": "Ethereum",
+    "kurucular": [
+      "Vitalik Buterin",
+      "Joseph Lubin"
+    ],
+    "kurum": "Ethereum Foundation",
+    "resmi": {
+      "site": "https://ethereum.org",
+      "blog_rss": "https://blog.ethereum.org/en/feed.xml",
+      "telegram": "",
+      "github": "ethereum/go-ethereum"
+    },
+    "kelimeler": [
+      "ethereum",
+      "Ether"
+    ],
+    "dogrulandi": "2026-12-25",
+    "kaynak": [
+      "https://ethereum.org",
+      "https://github.com/ethereum/go-ethereum"
+    ]
+  },
+  "SOL": {
+    "ad": "Solana",
+    "proje": "Solana",
+    "kurucular": [
+      "Anatoly Yakovenko",
+      "Raj Gokal"
+    ],
+    "kurum": "Solana Labs; Solana Foundation",
+    "resmi": {
+      "site": "https://solana.com",
+      "blog_rss": "https://solana.com/news/rss.xml",
+      "telegram": "",
+      "github": "anza-xyz/agave"
+    },
+    "kelimeler": [
+      "solana"
+    ],
+    "dogrulandi": "2026-12-25",
+    "kaynak": [
+      "https://solana.com",
+      "https://github.com/anza-xyz/agave"
+    ]
+  },
+  "XRP": {
+    "ad": "XRP",
+    "proje": "XRP Ledger",
+    "kurucular": [
+      "David Schwartz",
+      "Arthur Britto",
+      "Chris Larsen"
+    ],
+    "kurum": "Ripple Labs; XRPL Foundation",
+    "resmi": {
+      "site": "https://xrpl.org",
+      "blog_rss": "",
+      "telegram": "",
+      "github": "XRPLF/rippled"
+    },
+    "kelimeler": [
+      "xrp",
+      "xrp ledger",
+      "Ripple"
+    ],
+    "dogrulandi": "2026-12-25",
+    "kaynak": [
+      "https://xrpl.org",
+      "https://github.com/XRPLF/rippled",
+      "https://xrpl.org/history.html"
+    ]
+  },
+  "DOGE": {
+    "ad": "Dogecoin",
+    "proje": "Dogecoin",
+    "kurucular": [
+      "Billy Markus",
+      "Jackson Palmer"
+    ],
+    "kurum": "Dogecoin Foundation",
+    "resmi": {
+      "site": "https://dogecoin.com",
+      "blog_rss": "",
+      "telegram": "",
+      "github": "dogecoin/dogecoin"
+    },
+    "kelimeler": [
+      "dogecoin"
+    ],
+    "dogrulandi": "2026-12-25",
+    "kaynak": [
+      "https://dogecoin.com",
+      "https://github.com/dogecoin/dogecoin"
+    ]
+  },
+  "AVAX": {
+    "ad": "Avalanche",
+    "proje": "Avalanche",
+    "kurucular": [
+      "Emin Gün Sirer"
+    ],
+    "kurum": "Ava Labs; Avalanche Foundation",
+    "resmi": {
+      "site": "https://avalanche.com",
+      "blog_rss": "",
+      "telegram": "",
+      "github": "ava-labs/avalanchego"
+    },
+    "kelimeler": [
+      "Avalanche",
+      "avax"
+    ],
+    "dogrulandi": "2026-12-25",
+    "kaynak": [
+      "https://avalanche.com",
+      "https://github.com/ava-labs/avalanchego"
+    ]
+  },
+  "BNB": {
+    "ad": "BNB",
+    "proje": "BNB Chain",
+    "kurucular": [
+      "Changpeng Zhao",
+      "Yi He"
+    ],
+    "kurum": "Binance",
+    "resmi": {
+      "site": "https://www.bnbchain.org",
+      "blog_rss": "",
+      "telegram": "",
+      "github": "bnb-chain/bsc"
+    },
+    "kelimeler": [
+      "bnb",
+      "bnb chain",
+      "binance coin"
+    ],
+    "dogrulandi": "2026-12-25",
+    "kaynak": [
+      "https://www.bnbchain.org",
+      "https://github.com/bnb-chain/bsc",
+      "https://www.binance.com/en/about"
+    ]
+  },
+  "ADA": {
+    "ad": "Cardano",
+    "proje": "Cardano",
+    "kurucular": [
+      "Charles Hoskinson",
+      "Jeremy Wood"
+    ],
+    "kurum": "IOHK; Cardano Foundation",
+    "resmi": {
+      "site": "https://cardano.org",
+      "blog_rss": "",
+      "telegram": "",
+      "github": ""
+    },
+    "kelimeler": [
+      "cardano"
+    ],
+    "dogrulandi": "2026-12-25",
+    "kaynak": [
+      "https://cardano.org"
+    ]
+  },
+  "LINK": {
+    "ad": "Chainlink",
+    "proje": "Chainlink",
+    "kurucular": [
+      "Sergey Nazarov",
+      "Steve Ellis"
+    ],
+    "kurum": "Chainlink Labs",
+    "resmi": {
+      "site": "https://chainlinklabs.com",
+      "blog_rss": "",
+      "telegram": "",
+      "github": "smartcontractkit/chainlink"
+    },
+    "kelimeler": [
+      "chainlink"
+    ],
+    "dogrulandi": "2026-12-25",
+    "kaynak": [
+      "https://chainlinklabs.com",
+      "https://github.com/smartcontractkit/chainlink"
+    ]
+  },
+  "LTC": {
+    "ad": "Litecoin",
+    "proje": "Litecoin",
+    "kurucular": [
+      "Charlie Lee"
+    ],
+    "kurum": "",
+    "resmi": {
+      "site": "https://litecoin.org",
+      "blog_rss": "",
+      "telegram": "",
+      "github": "litecoin-project/litecoin"
+    },
+    "kelimeler": [
+      "litecoin"
+    ],
+    "dogrulandi": "2026-12-25",
+    "kaynak": [
+      "https://litecoin.org",
+      "https://github.com/litecoin-project/litecoin"
+    ]
+  },
+  "BCH": {
+    "ad": "Bitcoin Cash",
+    "proje": "Bitcoin Cash",
+    "kurucular": [],
+    "kurum": "",
+    "resmi": {
+      "site": "",
+      "blog_rss": "",
+      "telegram": "",
+      "github": ""
+    },
+    "kelimeler": [
+      "bitcoin cash"
+    ],
+    "dogrulandi": "",
+    "kaynak": []
+  },
+  "NEAR": {
+    "ad": "NEAR Protocol",
+    "proje": "NEAR Protocol",
+    "kurucular": [
+      "Illia Polosukhin",
+      "Alexander Skidanov"
+    ],
+    "kurum": "",
+    "resmi": {
+      "site": "https://near.org",
+      "blog_rss": "",
+      "telegram": "",
+      "github": "near/nearcore"
+    },
+    "kelimeler": [
+      "near protocol"
+    ],
+    "dogrulandi": "2026-12-25",
+    "kaynak": [
+      "https://near.org",
+      "https://github.com/near/nearcore"
+    ]
+  },
+  "UNI": {
+    "ad": "Uniswap",
+    "proje": "Uniswap",
+    "kurucular": [
+      "Hayden Adams"
+    ],
+    "kurum": "Uniswap Labs; Uniswap Foundation",
+    "resmi": {
+      "site": "https://about.uniswap.org",
+      "blog_rss": "",
+      "telegram": "",
+      "github": "Uniswap/v4-core"
+    },
+    "kelimeler": [
+      "uniswap"
+    ],
+    "dogrulandi": "2026-12-25",
+    "kaynak": [
+      "https://about.uniswap.org",
+      "https://github.com/Uniswap/v4-core"
+    ]
+  },
+  "XLM": {
+    "ad": "Stellar",
+    "proje": "Stellar",
+    "kurucular": [
+      "Jed McCaleb",
+      "Joyce Kim"
+    ],
+    "kurum": "Stellar Development Foundation",
+    "resmi": {
+      "site": "https://stellar.org",
+      "blog_rss": "",
+      "telegram": "",
+      "github": "stellar/stellar-core"
+    },
+    "kelimeler": [
+      "Stellar",
+      "stellar lumens"
+    ],
+    "dogrulandi": "2026-12-25",
+    "kaynak": [
+      "https://stellar.org",
+      "https://github.com/stellar/stellar-core"
+    ]
+  },
+  "TRX": {
+    "ad": "TRON",
+    "proje": "TRON",
+    "kurucular": [
+      "Justin Sun"
+    ],
+    "kurum": "TRON DAO",
+    "resmi": {
+      "site": "",
+      "blog_rss": "",
+      "telegram": "",
+      "github": "tronprotocol/java-tron"
+    },
+    "kelimeler": [
+      "TRON",
+      "Tron"
+    ],
+    "dogrulandi": "",
+    "kaynak": [
+      "https://tron.network/about"
+    ]
+  },
+  "DOT": {
+    "ad": "Polkadot",
+    "proje": "Polkadot",
+    "kurucular": [
+      "Gavin Wood",
+      "Robert Habermeier",
+      "Peter Czaban"
+    ],
+    "kurum": "Web3 Foundation; Parity Technologies",
+    "resmi": {
+      "site": "https://polkadot.network",
+      "blog_rss": "",
+      "telegram": "",
+      "github": "paritytech/polkadot-sdk"
+    },
+    "kelimeler": [
+      "polkadot"
+    ],
+    "dogrulandi": "2026-12-25",
+    "kaynak": [
+      "https://polkadot.network",
+      "https://github.com/paritytech/polkadot-sdk"
+    ]
+  },
+  "ATOM": {
+    "ad": "Cosmos",
+    "proje": "Cosmos Hub",
+    "kurucular": [
+      "Jae Kwon",
+      "Ethan Buchman"
+    ],
+    "kurum": "Interchain Foundation",
+    "resmi": {
+      "site": "",
+      "blog_rss": "",
+      "telegram": "",
+      "github": "cosmos/gaia"
+    },
+    "kelimeler": [
+      "Cosmos",
+      "cosmos hub"
+    ],
+    "dogrulandi": "",
+    "kaynak": [
+      "https://blog.cosmos.network/cosmos-history-inception-to-prelaunch-b05bcb6a4b2b"
+    ]
+  },
+  "APT": {
+    "ad": "Aptos",
+    "proje": "Aptos",
+    "kurucular": [
+      "Avery Ching",
+      "Mo Shaikh"
+    ],
+    "kurum": "Aptos Labs",
+    "resmi": {
+      "site": "",
+      "blog_rss": "",
+      "telegram": "",
+      "github": "aptos-labs/aptos-core"
+    },
+    "kelimeler": [
+      "aptos"
+    ],
+    "dogrulandi": "",
+    "kaynak": [
+      "https://en.wikipedia.org/wiki/Aptos_Labs"
+    ]
+  },
+  "SUI": {
+    "ad": "Sui",
+    "proje": "Sui",
+    "kurucular": [
+      "Evan Cheng",
+      "Sam Blackshear",
+      "Adeniyi Abiodun",
+      "George Danezis"
+    ],
+    "kurum": "Mysten Labs",
+    "resmi": {
+      "site": "https://sui.io",
+      "blog_rss": "",
+      "telegram": "",
+      "github": "MystenLabs/sui"
+    },
+    "kelimeler": [
+      "Sui"
+    ],
+    "dogrulandi": "2026-12-25",
+    "kaynak": [
+      "https://sui.io",
+      "https://github.com/MystenLabs/sui"
+    ]
+  },
+  "AAVE": {
+    "ad": "Aave",
+    "proje": "Aave",
+    "kurucular": [
+      "Stani Kulechov"
+    ],
+    "kurum": "",
+    "resmi": {
+      "site": "https://aave.com",
+      "blog_rss": "",
+      "telegram": "",
+      "github": ""
+    },
+    "kelimeler": [
+      "aave"
+    ],
+    "dogrulandi": "2026-12-25",
+    "kaynak": [
+      "https://aave.com"
+    ]
+  },
+  "FIL": {
+    "ad": "Filecoin",
+    "proje": "Filecoin",
+    "kurucular": [
+      "Juan Benet"
+    ],
+    "kurum": "Protocol Labs; Filecoin Foundation",
+    "resmi": {
+      "site": "https://filecoin.io",
+      "blog_rss": "",
+      "telegram": "",
+      "github": ""
+    },
+    "kelimeler": [
+      "filecoin"
+    ],
+    "dogrulandi": "2026-12-25",
+    "kaynak": [
+      "https://filecoin.io"
+    ]
+  },
+  "ARB": {
+    "ad": "Arbitrum",
+    "proje": "Arbitrum",
+    "kurucular": [
+      "Ed Felten",
+      "Steven Goldfeder",
+      "Harry Kalodner"
+    ],
+    "kurum": "Offchain Labs",
+    "resmi": {
+      "site": "",
+      "blog_rss": "",
+      "telegram": "",
+      "github": "OffchainLabs/nitro"
+    },
+    "kelimeler": [
+      "arbitrum"
+    ],
+    "dogrulandi": "",
+    "kaynak": [
+      "https://iq.wiki/wiki/offchain-labs"
+    ]
+  },
+  "OP": {
+    "ad": "Optimism",
+    "proje": "Optimism (OP Mainnet)",
+    "kurucular": [
+      "Jinglan Wang",
+      "Karl Floersch",
+      "Ben Jones"
+    ],
+    "kurum": "OP Labs",
+    "resmi": {
+      "site": "",
+      "blog_rss": "",
+      "telegram": "",
+      "github": "ethereum-optimism/optimism"
+    },
+    "kelimeler": [
+      "Optimism",
+      "op mainnet"
+    ],
+    "dogrulandi": "",
+    "kaynak": [
+      "https://blockworks.co/news/blazing-an-optimistic-trail-on-ethereum"
+    ]
+  },
+  "INJ": {
+    "ad": "Injective",
+    "proje": "Injective",
+    "kurucular": [
+      "Eric Chen",
+      "Albert Chon"
+    ],
+    "kurum": "Injective Labs",
+    "resmi": {
+      "site": "",
+      "blog_rss": "",
+      "telegram": "",
+      "github": ""
+    },
+    "kelimeler": [
+      "Injective"
+    ],
+    "dogrulandi": "",
+    "kaynak": [
+      "https://en.wikipedia.org/wiki/Injective_(blockchain)"
+    ]
+  },
+  "HBAR": {
+    "ad": "Hedera",
+    "proje": "Hedera",
+    "kurucular": [
+      "Leemon Baird",
+      "Mance Harmon"
+    ],
+    "kurum": "Hashgraph",
+    "resmi": {
+      "site": "",
+      "blog_rss": "",
+      "telegram": "",
+      "github": ""
+    },
+    "kelimeler": [
+      "hedera"
+    ],
+    "dogrulandi": "",
+    "kaynak": [
+      "https://hedera.com/journey"
+    ]
+  },
+  "ICP": {
+    "ad": "Internet Computer",
+    "proje": "Internet Computer",
+    "kurucular": [
+      "Dominic Williams"
+    ],
+    "kurum": "DFINITY",
+    "resmi": {
+      "site": "",
+      "blog_rss": "",
+      "telegram": "",
+      "github": "dfinity/ic"
+    },
+    "kelimeler": [
+      "Internet Computer"
+    ],
+    "dogrulandi": "",
+    "kaynak": [
+      "https://github.com/dfinity/ic"
+    ]
+  },
+  "ETC": {
+    "midas": false,
+    "ad": "Ethereum Classic",
+    "proje": "Ethereum Classic",
+    "kurucular": [],
+    "kurum": "",
+    "resmi": {
+      "site": "",
+      "blog_rss": "",
+      "telegram": "",
+      "github": ""
+    },
+    "kelimeler": [
+      "ethereum classic"
+    ],
+    "dogrulandi": "",
+    "kaynak": []
+  },
+  "PEPE": {
+    "ad": "Pepe",
+    "proje": "Pepe",
+    "kurucular": [],
+    "kurum": "",
+    "resmi": {
+      "site": "",
+      "blog_rss": "",
+      "telegram": "",
+      "github": ""
+    },
+    "kelimeler": [
+      "Pepe",
+      "pepecoin"
+    ],
+    "dogrulandi": "",
+    "kaynak": []
+  },
+  "SHIB": {
+    "ad": "Shiba Inu",
+    "proje": "Shiba Inu",
+    "kurucular": [],
+    "kurum": "",
+    "resmi": {
+      "site": "",
+      "blog_rss": "",
+      "telegram": "",
+      "github": ""
+    },
+    "kelimeler": [
+      "shiba inu"
+    ],
+    "dogrulandi": "",
+    "kaynak": []
+  }
+}

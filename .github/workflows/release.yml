@@ -46,9 +46,7 @@ jobs:
           pyinstaller --noconfirm --onedir --windowed --name MoneyPrint
           --icon assets/logo.ico
           --add-data "moneyprint/app/web;moneyprint/app/web"
-          --add-data "moneyprint/lab/evren.json;moneyprint/lab"
-          --add-data "moneyprint/lab/evren_kuresel.json;moneyprint/lab"
-          --add-data "moneyprint/lab/haber_gecmisi.csv;moneyprint/lab"
+          --add-data "moneyprint/canli/kimlik.json;moneyprint/canli"
           --collect-submodules moneyprint
           MoneyPrint.pyw
       - name: Inno Setup
@@ -78,12 +76,6 @@ jobs:
           Get-Process MoneyPrint -ErrorAction SilentlyContinue | Stop-Process -Force
           $exe = Join-Path $env:LOCALAPPDATA "Programs\MoneyPrint\MoneyPrint.exe"
           if (-not (Test-Path $exe)) { Write-Error "Kurulan exe bulunamadı: $exe"; exit 1 }
-          # Öğrenme süreci paketlenmiş exe'de açılabiliyor mu?
-          $labOut = Join-Path $env:RUNNER_TEMP "ogrenme.json"
-          $lab = Start-Process $exe -ArgumentList "--ogrenme-test","`"$labOut`"" -PassThru
-          $null = $lab.Handle
-          if (-not $lab.WaitForExit(90000)) { Stop-Process -Id $lab.Id -Force; Write-Error "Öğrenme süreci bitmedi"; exit 1 }
-          if (-not (Test-Path $labOut) -or -not (Get-Content $labOut -Raw | ConvertFrom-Json).ok) { Write-Error "Öğrenme süreci başarısız"; exit 1 }
           # Gerçek pencerede tuşlara basılır; arayüz donarsa (1.2.0 hatası) sonuç dosyası oluşmaz ve derleme düşer
           $env:MONEYPRINT_SELFTEST = Join-Path $env:RUNNER_TEMP "selftest.json"
           $app = Start-Process $exe -PassThru

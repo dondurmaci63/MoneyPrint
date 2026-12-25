@@ -6,37 +6,32 @@
 <link rel="stylesheet" href="style.css">
 <style>
   body { background: var(--panel); border: 1px solid var(--line); height: 100vh; padding: 12px 14px; overflow: hidden; user-select: none; cursor: move; display: flex; flex-direction: column; gap: 8px; }
-  .row { align-items: center; justify-content: space-between; gap: 8px; }
-  .row img { width: 22px; height: 22px; }
-  #what { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 13px; }
-  .bar { height: 5px; flex: none; }
-  .btn { padding: 5px 12px; font-size: 12px; }
+  .line { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+  .line img { width: 22px; height: 22px; }
+  #what { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .btn { padding: 5px 12px; font-size: 12px; min-height: 0; }
   .grow { flex: 1; font-weight: 700; }
   .foot { margin-top: auto; }
 </style>
 </head>
 <body>
-  <div class="row"><img src="logo.svg" alt=""><span class="grow">MoneyPrint</span><span class="status" id="dot"><i></i><span id="st">Çalışıyor</span></span></div>
-  <div id="what">Hazırlanıyor…</div>
-  <div class="bar"><i id="pb"></i></div>
+  <div class="line"><img src="logo.svg" alt=""><span class="grow">MoneyPrint</span><span class="status" id="dot"><i></i><span id="st">Hazırlanıyor</span></span></div>
+  <div id="what">Sahte cüzdan okunuyor…</div>
   <div class="small muted" id="lead"></div>
-  <div class="row foot"><button class="btn btn-gold" id="open">Aç</button><button class="btn btn-ghost" id="quit">Tamamen kapat</button></div>
+  <div class="line foot"><button class="btn btn-gold" id="open">Aç</button><button class="btn btn-ghost" id="quit">Tamamen kapat</button></div>
 <script>
 "use strict";
 const $ = (s) => document.querySelector(s);
-const nf = (v, d) => Number(v).toLocaleString("tr-TR", { maximumFractionDigits: d });
+const nf = (v) => Number(v).toLocaleString("tr-TR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 async function tick() {
   try {
-    const r = await window.pywebview.api.lab_mini();
+    const r = await window.pywebview.api.mini();
     if (r && r.ok) {
       const d = r.data;
-      $("#dot").classList.toggle("on", d.calisiyor);
-      $("#st").textContent = d.calisiyor ? "Öğreniyor" : d.acik ? "Başlıyor" : "Kapalı";
-      $("#what").textContent = (d.acik && d.is && d.is.is) || (d.acik ? "Hazırlanıyor…" : "Öğrenme kapalı");
-      $("#pb").style.width = `${(d.is && d.is.yuzde) || 0}%`;
-      $("#pb").classList.toggle("endless", !!(d.calisiyor && d.is && d.is.yuzde == null));
-      const parts = [d.nesil != null && `Nesil ${nf(d.nesil, 0)}`, d.seviye != null && `Sınav ${nf(d.seviye, 0)}/5`, d.dolar != null && `Dolarda %${nf(d.dolar, 0)}`];
-      $("#lead").textContent = parts.filter(Boolean).join("  ·  ") || "Sonuç henüz yok";
+      $("#dot").classList.toggle("on", d.running);
+      $("#st").textContent = d.running ? "Çalışıyor" : "Duruyor";
+      $("#what").textContent = d.toplam == null ? "Henüz sonuç yok" : `Sahte cüzdan: ${nf(d.toplam)} ₺ (${d.getiri > 0 ? "+" : d.getiri < 0 ? "−" : ""}%${nf(Math.abs(d.getiri || 0))})`;
+      $("#lead").textContent = d.hata ? "Sorun var, ayrıntı için Aç." : `Elde ${d.acik} coin`;
     }
   } catch (e) { /* bir sonraki turda yeniden dener */ }
   window.miniReady = true;
