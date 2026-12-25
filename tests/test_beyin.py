@@ -152,6 +152,7 @@ def test_full_bench_changes_only_when_the_team_gets_better(brain, mk, tmp_path, 
     b.yenile(mk)
     monkeypatch.setattr(nesil, "SLOTS", 2)
     monkeypatch.setattr(nesil, "nominate", lambda team, c, tr, ch, most: [{"i": i, "puan": 9.0, "katki": 9.0} for i in range(most)])
+    monkeypatch.setattr(b, "_solid", lambda *a: True)
     both, use = b.train | b.check, []
     for _ in range(6):
         b.nesil()
@@ -182,12 +183,13 @@ def test_joining_expert_leaves_the_past_untouched_and_state_survives_restart(bra
     assert "Deneme" in [q["ad"] for q in again.staff()]
 
 
-def test_search_never_stops_and_memory_stays_small(brain, mk, tmp_path, monkeypatch):
+def test_daily_search_has_a_limit_and_memory_stays_small(brain, mk, tmp_path, monkeypatch):
     b = clone(brain, tmp_path)
     b.yenile(mk)
-    b.s.update(bugun=100_000, denenen=100_000)  # 1.4.4 burada duruyordu
+    b.s.update(bugun=beyin.DAILY - 500, denenen=100_000)
+    assert not b.rested
     b.nesil()
-    assert b.s["bugun"] == b.s["denenen"] == 100_500 and len(b._seen) == 500
+    assert b.rested and b.s["denenen"] == 100_500 and len(b._seen) == 500
     monkeypatch.setattr(beyin, "SEEN", 1000)
     b.nesil()
     assert not b._seen and b.s["denenen"] == 101_000  # tarif hafızası boşalır, deneme sayısı silinmez
@@ -196,10 +198,11 @@ def test_search_never_stops_and_memory_stays_small(brain, mk, tmp_path, monkeypa
     b.nesil()
     assert not b._seen and b.s["denenen"] == 101_000  # yeni tarif kalmadıysa baştan başlar, takılmaz
     b.yenile(mk)
-    assert b.s["bugun"] == 101_000 and not b.s["katilan"]  # aynı gün: sayaç sürer; ne kadar denenirse denensin geçmişle katılım yok
+    assert b.rested and not b.s["katilan"]  # aynı gün: sayaç sürer; ne kadar denenirse denensin geçmişle katılım yok
     b.s["gun"] -= 1
+    b._seen.add("x")
     b.yenile(mk)
-    assert b.s["bugun"] == 0 and b.s["denenen"] == 101_000
+    assert not b.rested and b.s["denenen"] == 101_000 and b._seen  # yeni gün hak verir, eski tarifler unutulmaz
 
 
 # --- sınav --------------------------------------------------------------------------------
@@ -281,7 +284,7 @@ def test_luck_test_stays_strict():
 def test_screen_is_complete_and_valid_json(brain):
     s = brain.screen()
     text = json.dumps(s, allow_nan=False)
-    assert len(text) < 400_000 and s["surum"] == 5 and len(s["nesil"]["kadro"]) >= len(nesil.CORE)
+    assert len(text) < 400_000 and s["surum"] == 6 and len(s["nesil"]["kadro"]) >= len(nesil.CORE)
     t = s["bugun"]
     assert abs(sum(x["pay"] for x in t["paylar"]) + t["dolar"] - 100) < 5 and 0 <= t["dolar"] <= 100 and t["neden"]
     assert len(s["hatalar"]) == 8 and s["veri_karnesi"] and s["egriler"]["sistem"]

@@ -92,10 +92,6 @@ class Ders:
         out[:, 1:] /= np.maximum(out[:, 1:].sum(1, keepdims=True), 1)
         return out
 
-    def ask(self, x: np.ndarray, usable: np.ndarray, old: np.ndarray, p: np.ndarray, inv: np.ndarray) -> np.ndarray:
-        """Bugün geçerli derslerin hiç yaşanmamış günlere (kasa) uygulanması. old: sınırların çıkarılacağı geçmiş."""
-        return apply(p, inv, self._acts(_cells(_level(x, _third(old, usable, len(old))))))
-
     def book(self, day: np.ndarray) -> list[dict]:
         """Ders defteri: önce şimdi uygulananlar, sonra bekleyen ve bırakılanlar."""
         out, last = [], len(day) - 2

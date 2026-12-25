@@ -15,14 +15,14 @@ Kripto piyasasını izleyen, **öngören ve kendi hatasından öğrenen** bir uz
 
 1. **Uzman ekibi:** 28 uzman (güç, eğilim, dipten dönüş, haber, korku, dolar, faiz, dünya borsaları, öğrenen modeller; yükseliş, düşüş ve yatay piyasa uzmanları) aynı günü yorumlar.
 2. **Hafıza:** sistem her gün "bugüne en çok benzeyen geçmiş günlerde kim haklı çıktı?" diye bakar ve sözü ona verir. Kanıt yoksa almaz, dolarda bekler.
-3. **Hata freni ve hata defteri:** kendi kararları benzer günlerde para kaybettirdiyse payını küçültür. Hangi piyasa durumunda ilk seferinde ve sonrasında ne yaptığı ekranda yazar.
-4. **Öğrenen botlar ve ders defteri:** 24'er botluk okullar geçmişi gün gün yaşar. Botlar ne alacağını değil nasıl öğreneceğini geliştirir: zayıf olan elenir, yerine iyi bir botun değiştirilmiş kopyası geçer. Sistem ayrıca kendi kararlarından yazılı ders çıkarır ("şu halde payı kıs" gibi), dersi yeni günlerde sınar, tutmayanı bırakır. Her yeni günde bir okul daha açılır (en çok 16) ve yalnızca açıldığı günden sonra söz alır.
+3. **Hata freni ve hata defteri:** kendi kararları benzer günlerde para kaybettirdiyse payını küçültür. Hedef pay %2'den az oynadıysa işlem yapmaz, böylece masraf azalır. Hangi piyasa durumunda ilk seferinde ve sonrasında ne yaptığı ekranda yazar.
+4. **Öğrenen botlar gölgede:** 24'er botluk okullar geçmişi gün gün yaşar, zayıf bot elenir, iyi botun değiştirilmiş kopyası yerine geçer. Sistem kendi kararlarından ders de yazar. Ama hiçbiri kararlara doğrudan karışmaz: öğrenen botlar, trend topluluğu (5 günden 360 güne 9 pencere) ve üçünün ortalaması her gün paylarını önceden yazar, sonuç **Canlı kıyas** tablosunda görünür. 90 yeni günde bir bakılır, ana kararı güçlü kanıtla geçen söz alır, sonra zarar verirse sözü geri alınır.
 5. **Öngörü:** her coin için 7 günlük fiyat aralığı yazar. Sonuç belli olmadan kaydedilir, sonra değiştirilemez, tahmin karnesinde kaçının tuttuğu görünür.
-6. **Çıraklar:** arka planda sürekli yeni uzman adayları denenir. Geçmişte iyi görünen aday yalnızca çırak olur, en az 90 yeni gün izlenir, işe yaradığını gösterirse ekibe katılır.
+6. **Çıraklar:** günde en çok 10.000 yeni uzman adayı denenir, çünkü çok denemek yalnızca şansla iyi görünen adayı çoğaltır. Aday, kaydırılmış günlerdeki kopyalarını ve komşu ayarları da geçmek zorundadır. Geçen yalnızca çırak olur, en az 90 yeni gün izlenir, işe yaradığını gösterirse ekibe katılır.
 7. **Gittikçe zorlaşan sınav:** 5 basamak, her basamakta 19 alan (yükseliş, düşüş, yatay, çöküş, BTC'nin en büyük düşüşleri, görmediği coinler, yüksek masraf, geç kalma, eksik veri, şans testi, öngörü isabeti ve diğerleri). Bir basamak ancak bütün alanlar geçilirse geçilir. Sınav dönemleri (2019-07 / 2021-06 ve 2025-05'ten bugüne) uzman seçerken kullanılmaz; sistem o günlerde gün gün ilerler ve yalnızca öncesini bilir. BTC'nin en az %25 düştüğü her dönemde sistemin ne kadar ayakta kaldığı `COKUS_RAPORU.md` dosyasında yazar.
 8. **Son sınav:** 2018-05 ile 2019-06 arası hiçbir yerde kullanılmaz, yalnızca 5 basamak da geçilince bir kez açılır.
 
-Yeni gün kapanınca son saatler iner ve bütün sistem yenilenip yeniden sınanır. Kalan bütün sürede durmadan yeni aday denenir; bilgisayarı ne kadar kullanacağını Hafif, Otomatik ya da Tam güçle seçersin. Canlı fiyatlarla lig 1.7'ye bırakıldı.
+Yeni gün kapanınca son saatler iner ve bütün sistem yenilenip yeniden sınanır. Günlük aday hakkı bitince yeni günü bekler; bilgisayarı ne kadar kullanacağını Hafif, Otomatik ya da Tam güçle seçersin. Canlı fiyatlarla lig 1.7'ye bırakıldı.
 
 Uygulama ne zaman kapanırsa kapansın kaldığı yerden sürer: inen aylar, çıraklar, tahminler ve sınav sonuçları diske yazılır.
 
@@ -39,16 +39,18 @@ Ayarlar ekranı öğrenmeyi etkilemez. Başarı dolar bazında ölçülür, TL'n
 
 Her şey seçtiğin klasördedir (varsayılan Masaüstü\binance): `veri_seti_1.4/` ve `reports/ogrenme_1.4.6/`. Rapor klasöründeki `OKUBENI.md` dosyaları anlatır. Hiçbir rapor bir yere gönderilmez.
 
-## Son ölçüm (1.4.6)
+## Son ölçüm (1.4.7)
 
 Dolar bazında, masraf dahil:
 
-| Sınav dönemi | Sistem | BTC al-bekle | Coin sepeti |
-|---|---|---|---|
-| 2019-07 / 2021-06 (küresel) | +164% | +223% | +260% |
-| 2025-05 / 2026-11 (Binance TR) | -5% | -37% | -61% |
+| Sınav dönemi | Sistem | 1.4.6 | BTC al-bekle | Coin sepeti |
+|---|---|---|---|---|
+| 2019-07 / 2021-06 (küresel) | +238% | +164% | +223% | +260% |
+| 2025-05 / 2026-11 (Binance TR) | -8% | -5% | -37% | -61% |
 
-Sınav seviyesi 0/5: ilk basamakta 19 alanın 17'sini geçti; hiç görmediği coinlerde sepeti geçemedi, hatadan ders alma alanında da kaldı. BTC'nin en sert 8 çöküşünün 8'inde BTC'den az kaybetti. Düşüşte parayı iyi koruyor, yükselişte geride kalıyor. Öğrenen botların çekirdekten üstün olduğu henüz kanıtlanmadı: bazı yıllar iyileştirdi, bazı yıllar kötüleştirdi.
+Sınav seviyesi hâlâ 0/5: ilk basamakta 19 alanın 18'ini geçti (1.4.6'da 17), hiç görmediği coinlerde sepeti geçemedi. Yükselişi daha iyi yakalıyor, karşılığında düşüşte biraz daha çok kaybediyor: en büyük düşüşü %26'dan %29,5'e çıktı. Büyük 8 çöküşün 7'sinde BTC'den az kaybetti.
+
+Bu artışın hepsi yeni kanıt sayılmaz: öğrenen botları gölgeye alma kararı, sınav yıllarını da içeren eski sonuçlar görüldükten sonra verildi. Asıl kanıt bundan sonraki günlerin Canlı kıyas tablosudur.
 
 Sahte para sonuçları gerçek kazanç garantisi değildir, yatırım tavsiyesi değildir.
 
@@ -130,6 +132,7 @@ pytest
 - [x] 1.4.4: öngören ve hatasından öğrenen uzman ekibi, çıraklar, hata defteri, tahmin karnesi, 5 basamaklı 17 alanlı sınav
 - [x] 1.4.5: günlük aday sınırı kalktı, öğrenme hiç durmaz
 - [x] 1.4.6: öğrenen botlar, ders defteri, büyük çöküş sınavı ve raporu
+- [x] 1.4.7: gölge yarışı ve canlı kıyas, trend topluluğu, işlem bandı, adaylara sağlamlık testi
 - [ ] 1.7: canlı fiyatlarla lig
 - [x] 1.1: 3 strateji (trend, dipten dönüş, kırılım) ve otomatik strateji seçimi
 - [x] 1.1: korumalar (stop serisi molası, düşüş freni, satış sonrası bekleme, acil kilit), iz süren stop

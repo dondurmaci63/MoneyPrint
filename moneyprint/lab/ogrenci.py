@@ -208,12 +208,3 @@ class Okul:
                 setattr(self, k, v)
         except Exception:  # bozuk dosya çok çeşitli hatalar verir; önbellektir, baştan yaşanır
             return
-
-    def ask(self, z: Gecmis, x: np.ndarray, learn: np.ndarray) -> np.ndarray:
-        """Bugünkü bot nüfusunun hiç yaşamadığı günlerdeki (kasa) payları. learn: hafızaya bakılabilecek günler."""
-        out = np.zeros((len(x), z.r.shape[1]))
-        dist = [np.subtract.outer(x[:, j].astype(np.float32), z.x[:, j]) ** 2 for j in range(z.x.shape[1])]
-        for i, q in enumerate(self.genes):
-            k = weigh(q, dist, np.broadcast_to(learn, (len(x), z.n)), None)
-            out += self.say[i] * pays(q, k, z.next, z.sq, None) * brake(q, k, self.raw[:, i])[:, None]
-        return out

@@ -110,8 +110,9 @@ def test_new_school_speaks_only_after_its_birthday():
     k = len(z.day) - 60
     old = sinav.Sistem(z, h, roster, okul=[(one, 0)])
     new = sinav.Sistem(z, h, roster, okul=[(one, 0), (two, int(z.day[k]))])
-    np.testing.assert_allclose(old.p[:k + 1], new.p[:k + 1], atol=1e-9)
-    assert not np.allclose(old.p[k + 1:], new.p[k + 1:])
+    np.testing.assert_allclose(old.ogr[:k + 1], new.ogr[:k + 1], atol=1e-9)
+    assert not np.allclose(old.ogr[k + 1:], new.ogr[k + 1:])
+    np.testing.assert_array_equal(old.p, new.p)  # okullar gölgede: ana karara karışmaz
 
 
 def test_crashes_are_found_from_top_to_bottom():

@@ -1,11 +1,11 @@
 "use strict";
-// 1.4.6 ekranı. Yardımcılar ($, esc, nf, cls, call, toast, show, ts, TITLES) app.js'te.
+// 1.4.7 ekranı. Yardımcılar ($, esc, nf, cls, call, toast, show, ts, TITLES) app.js'te.
 const LAB_VIEWS = { train: renderToday, compare: renderGrowth, learn: renderMistakes, exam: renderExam, data: renderData };
 const LAB_TITLES = { train: "Bugün", compare: "Gelişim", learn: "Hata defteri", exam: "Sınav", data: "Veri ve raporlar" };
 const SERIES = { sistem: ["Sistem", "#f6b13a"], btc: ["BTC al-bekle", "#3987e5"], sepet: ["Sepet", "#199e70"] };
 let lab = null, curveHover = null, diaryAll = false, bookAll = false;
 
-const E = () => (lab && lab.ekran && lab.ekran.surum === 5 ? lab.ekran : {});  // eski sürümün ekranı gösterilmez
+const E = () => (lab && lab.ekran && lab.ekran.surum === 6 ? lab.ekran : {});  // eski sürümün ekranı gösterilmez
 const p1 = (v, d = 1) => (v == null ? "—" : `${v > 0 ? "+" : ""}${nf(v, d)}%`);
 const signed = (v, d) => `<span class="${cls(v)}">${p1(v, d)}</span>`;
 const share = (v) => (v == null ? "—" : `%${nf(v, 0)}`);
@@ -73,6 +73,13 @@ function renderToday(e) {
 
 // ---------- gelişim ----------
 const DATA_STATE = { "yarıyor": "pos", "yaramıyor": "neg", "kararsız": "muted" };
+function renderShadow(g) {
+  const live = g && g.gun > 0;
+  $("#raceHint").textContent = !g ? "" : `${nf(g.gun, 0)} yeni günün sonucu belli, söz hakkına ${nf(g.kalan, 0)} gün sonra bakılacak`;
+  $("#raceTableEmpty").textContent = g === null ? "Gölge günlüğü okunamadı (golge.json). Dosyaya dokunulmadı; o düzelene kadar yalnızca ana karar geçerli." : "İlk karar yazılınca burada görünür.";
+  fill("raceTable", g && g.satirlar, (r) => `<tr><td><b>${esc(r.ad)}</b><div class="muted small">${r.kod === "btc" ? "kıyas için" : r.soz ? "kararı veriyor" : "gölgede"}</div></td><td>${live ? signed(r.getiri) : "—"}</td><td>${live ? share(r.dusus) : "—"}</td><td>${signed(r.artan, 2)}</td><td>${signed(r.azalan, 2)}</td><td>${signed(r.fark)}</td><td>${r.guc == null ? "—" : nf(r.guc, 2)}</td></tr>`);
+  $("#raceNote").textContent = `Herkes payını sonuç belli olmadan yazar, sonra değiştiremez. Gölgedeki yarışmacı ana kararı açık farkla geçerse (kanıt gücü en az ${nf(g?.sinir ?? 2.64, 2)}) karara ortak olur, sonra zarar verirse sözünü kaybeder. Kural bilerek sıkı: küçük bir üstünlüğün kanıtlanması yıllar sürebilir.`;
+}
 const count = (v) => (v == null ? "—" : nf(Array.isArray(v) ? v.length : v, 0));
 function renderGrowth(e) {
   const g = e.nesil || {};
@@ -80,10 +87,11 @@ function renderGrowth(e) {
   kpi("gTried", count(g.denenen), g.sn_deneme ? `saniyede ${nf(1 / g.sn_deneme, g.sn_deneme < 0.1 ? 0 : 1)} aday` : "");
   kpi("gIn", count(g.eklenen));
   kpi("gOut", count(g.cikan));
+  renderShadow(e.golge);
   const o = e.ogrenen || {};
-  $("#learnHint").textContent = o.okul ? "Kararın yarısı uzman ekibinden, yarısı bu botlardan" : "";
+  $("#learnHint").textContent = o.yeni_gun != null && (e.golge?.satirlar || []).some((r) => r.soz && (r.kod === "ogrenen" || r.kod === "uclu")) ? "Yeni günlerde söz hakkı kazandılar" : o.okul ? "Gölgede öğreniyorlar, kararlara karışmıyorlar" : "";
   $("#learnBox").innerHTML = box("okul", o.okul == null ? "—" : `${o.okul} / ${o.en_cok}`) + box("öğrenen bot", count(o.bot)) + box("yenilenen bot", count(o.evrim)) + box("bu sürümde yaşanan yeni gün", count(o.yeni_gun));
-  fill("yearTable", o.yillar, (r) => `<tr><td><b>${r.yil}</b><div class="muted small">${r.sinav >= 100 ? "sınav" : r.sinav > 0 ? "kısmen sınav" : ""}${r.gun < 360 ? ` ${nf(r.gun, 0)} gün` : ""}</div></td><td>${signed(r.once)}</td><td>${signed(r.sistem)}</td><td>${signed(r.sistem - r.once)}</td><td>${signed(r.btc)}</td><td>${signed(r.sepet)}</td><td>${share(r.dusus)}<div class="muted small">öğrenmeyen: ${share(r.dusus_once)}</div></td></tr>`);
+  fill("yearTable", o.yillar, (r) => `<tr><td><b>${r.yil}</b><div class="muted small">${r.sinav >= 100 ? "sınav" : r.sinav > 0 ? "kısmen sınav" : ""}${r.gun < 360 ? ` ${nf(r.gun, 0)} gün` : ""}</div></td><td><b>${signed(r.sistem)}</b></td><td>${signed(r.ogrenen)}</td><td>${signed(r.trend)}</td><td>${signed(r.uclu)}</td><td>${signed(r.btc)}</td><td>${signed(r.sepet)}</td><td>${share(r.dusus)}</td></tr>`);
   drawCurves();
   fill("teamTable", g.kadro, (r) => `<tr><td><b>${esc(r.ad)}</b></td><td>${esc(r.tur)}</td><td>${r.nesil == null ? "—" : nf(r.nesil, 0)}</td><td>${share(r.pay)}</td><td>${signed(r.katki)}</td></tr>`);
   fill("dataTable", e.veri_karnesi, (r) => `<tr><td><b>${esc(r.ad)}</b><div class="muted small">${esc(r.anlat)}</div></td><td>${count(r.uzman)}</td><td>${signed(r.katki)}</td><td>${signed(r.olmasa)}</td><td>${signed(r.sinav)}</td><td><span class="${DATA_STATE[r.durum] || "muted"}">${esc(r.durum || "henüz yok")}</span></td></tr>`);
@@ -179,7 +187,7 @@ function renderBook(o) {
 
 const back = (v, hid) => (v == null ? (hid ? "devamı saklı" : "henüz dönmedi") : v === 0 ? "hiç eksiye düşmedi" : `${nf(v, 0)} günde`);
 function renderCrashes(c) {
-  fill("crashTable", c.liste && [...c.liste].reverse(), (r) => `<tr><td><b>${date(r.bas * 864e5)} / ${date(r.dip * 864e5)}</b><div class="muted small">${r.sinav ? "sınav" : "eğitim"}, ${nf(r.gun, 0)} gün</div></td><td>${signed(r.btc)}</td><td>${signed(r.sepet)}</td><td><b>${signed(r.sistem)}</b><div class="muted small">öğrenmeyen: ${p1(r.cekirdek)}</div></td><td>${share(r.dusus)}</td><td>${share(r.dolar)}</td><td>${back(r.donus, r.sakli)}<div class="muted small">BTC: ${back(r.donus_btc, r.sakli)}</div></td></tr>`);
+  fill("crashTable", c.liste && [...c.liste].reverse(), (r) => `<tr><td><b>${date(r.bas * 864e5)} / ${date(r.dip * 864e5)}</b><div class="muted small">${r.sinav ? "sınav" : "eğitim"}, ${nf(r.gun, 0)} gün</div></td><td>${signed(r.btc)}</td><td>${signed(r.sepet)}</td><td><b>${signed(r.sistem)}</b><div class="muted small">öğrenen botlar: ${p1(r.ogrenen)}</div></td><td>${share(r.dusus)}</td><td>${share(r.dolar)}</td><td>${back(r.donus, r.sakli)}<div class="muted small">BTC: ${back(r.donus_btc, r.sakli)}</div></td></tr>`);
   $("#crashNight").textContent = c.gece == null ? "" : `Bu gece bütün coinler %30 düşse bugünkü dağılımla kayıp yaklaşık %${nf(c.gece, 1)} olurdu. Ayrıntısı "Çöküş raporu"nda.`;
 }
 

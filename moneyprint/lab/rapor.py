@@ -46,9 +46,9 @@ def crash(folder: str, e: dict) -> str:
     days = lambda c, k: ("devamı saklı" if c["sakli"] else "henüz dönmedi") if (v := c[k]) is None else "hiç eksiye düşmedi" if v == 0 else f"{v} günde"  # noqa: E731
     date = lambda d: _d(d * 86_400_000)  # noqa: E731
     lines = ["# Büyük çöküşlerde ayakta kalma raporu", "", "BTC'nin tepeden dibe en az %25 düştüğü dönemler. Sayılar dolar bazında, masraf dahil, sahte paradır.",
-             "**Sınav** yazan dönemler uzman seçiminde ve yöntemin tasarımında hiç kullanılmadı; asıl kanıt onlardır. **Eğitim** dönemlerine sistem daha önce bakmıştı.", ""]
-    lines += _table(["Dönem", "Tür", "BTC", "Coin sepeti", "Öğrenmeyen sistem", "Sistem", "Sistemin en büyük düşüşü", "Ortalama dolarda", "Sistem parasına döndü", "BTC döndü"], [
-        [f"{date(c['bas'])} - {date(c['dip'])}", "Sınav" if c["sinav"] else "Eğitim", _p(c["btc"]), _p(c["sepet"]), _p(c["cekirdek"]), _p(c["sistem"]), _p(c["dusus"]),
+             "**Sınav** yazan dönemler uzman seçiminde hiç kullanılmadı, bu yüzden daha güçlü kanıttır. **Eğitim** dönemlerine sistem daha önce bakmıştı.", ""]
+    lines += _table(["Dönem", "Tür", "BTC", "Coin sepeti", "Öğrenen botlar (gölge)", "Sistem", "Sistemin en büyük düşüşü", "Ortalama dolarda", "Sistem parasına döndü", "BTC döndü"], [
+        [f"{date(c['bas'])} - {date(c['dip'])}", "Sınav" if c["sinav"] else "Eğitim", _p(c["btc"]), _p(c["sepet"]), _p(c["ogrenen"]), _p(c["sistem"]), _p(c["dusus"]),
          _p(c["dolar"], 0), days(c, "donus"), days(c, "donus_btc")] for c in rows])
     for name, some in (("Sınav", [c for c in rows if c["sinav"]]), ("Eğitim", [c for c in rows if not c["sinav"]])):
         if some:
@@ -62,14 +62,25 @@ def crash(folder: str, e: dict) -> str:
     return path
 
 
+def _shadow(e: dict) -> list[str]:
+    g = e["golge"]
+    if not g:
+        return []
+    lines = ["## Canlı kıyas (gölge yarışı)", f"Paylar sonuç belli olmadan yazıldı. Sonucu belli olan yeni gün: {g['gun']}. Söz hakkına {g['kalan']} gün sonra bakılacak.", ""]
+    lines += _table(["Yarışmacı", "Kararda sözü var mı", "Getiri", "En büyük düşüş", "BTC artarken günlük", "BTC düşerken günlük", "Ana karardan fark", "Kanıt gücü"], [
+        [x["ad"], "-" if x["kod"] == "btc" else "evet" if x["soz"] else "hayır", _p(x["getiri"]), _p(x["dusus"]), _p(x["artan"], 2), _p(x["azalan"], 2),
+         _n(x["fark"]), _n(x["guc"], 2)] for x in g["satirlar"]])
+    return lines + [f"Söz almak için fark artı, kanıt gücü {_n(g['sinir'], 2)} üstünde olmalı. Bu sınır sonuç görülmeden kondu ve sıkıdır: küçük bir üstünlüğün kanıtlanması yıllar sürebilir.", ""]
+
+
 def _learners(e: dict) -> list[str]:
     o = e["ogrenen"]
     lines = ["## Öğrenen botlar", f"{o['okul']} okulda {o['bot']} bot. Zayıf botların yerine {o['evrim']} kez yenisi doğdu. "
              f"Bu sürüm kurulduktan sonra {o['yeni_gun']} yeni gün yaşandı.", ""]
-    lines += _table(["Yıl", "Sınav günü", "Öğrenmeyen sistem", "Öğrenen sistem", "BTC", "Coin sepeti", "En büyük düşüş (öğrenmeyen)", "En büyük düşüş (öğrenen)"], [
-        [y["yil"], f"%{y['sinav']}", _p(y["once"]), _p(y["sistem"]), _p(y["btc"]), _p(y["sepet"]), _p(y["dusus_once"]), _p(y["dusus"])] for y in o["yillar"]])
+    lines += _table(["Yıl", "Sınav günü", "Sistem", "Öğrenen botlar", "Trend topluluğu", "Üçünün ortalaması", "BTC", "Coin sepeti", "Sistemin en büyük düşüşü"], [
+        [y["yil"], f"%{y['sinav']}", _p(y["sistem"]), _p(y["ogrenen"]), _p(y["trend"]), _p(y["uclu"]), _p(y["btc"]), _p(y["sepet"]), _p(y["dusus"])] for y in o["yillar"]])
     lines += ["2018-05 ile 2019-06 arası son sınav için saklıdır; 2018 ve 2019 satırları o günleri içermez.", ""]
-    lines += ["## Ders defteri", "Fayda: ders öğrenildikten SONRAKİ günlerde toplam kaç puan kazandırdı (riske göre düzeltilmiş).", ""] + _table(
+    lines += ["## Ders defteri", "Dersler yalnızca öğrenen botların payını etkiler. Fayda: ders öğrenildikten SONRAKİ günlerde toplam kaç puan kazandırdı (riske göre düzeltilmiş).", ""] + _table(
         ["Ders", "Öğrenildi", "Sonraki gün", "Fayda", "Gücü", "Durum"],
         [[x["ders"], _d(x["ogrenildi"] * 86_400_000), x["gun"], _n(x["fayda"]), f"%{x['guc']}", x["durum"]] for x in o["defter"]])
     return lines
@@ -90,7 +101,7 @@ def _today(e: dict) -> list[str]:
 
 def daily(folder: str, e: dict) -> str:
     g, now = e["nesil"], time.strftime("%Y-%m-%d")
-    lines = [f"# {now} günlük rapor", "", *_today(e), "## Dersler", *(f"- {t}" for t in e["dersler"]), "", "## Son nesiller"]
+    lines = [f"# {now} günlük rapor", "", *_today(e), *_shadow(e), "## Dersler", *(f"- {t}" for t in e["dersler"]), "", "## Son nesiller"]
     for d in g["gunluk"][-5:]:
         lines.append(f"- Nesil {d['no']}: {_i(d['denenen'])} aday denendi" + "".join(
             f", {t}: {'; '.join(d[k])}" for t, k in (("giren", "eklenen"), ("çıkan", "cikan")) if d[k]))
@@ -101,7 +112,7 @@ def daily(folder: str, e: dict) -> str:
 
 def weekly(folder: str, e: dict, study: list[dict], words: dict) -> str:
     g, x, d = e["nesil"], e["sinav"], e["veri"]
-    lines = [f"# {time.strftime('%G')} yılı {time.strftime('%V')}. hafta raporu", "", "## Dersler", *(f"- {t}" for t in e["dersler"]), "", *_today(e)]
+    lines = [f"# {time.strftime('%G')} yılı {time.strftime('%V')}. hafta raporu", "", "## Dersler", *(f"- {t}" for t in e["dersler"]), "", *_today(e), *_shadow(e)]
     lines += [f"## Sınav: seviye {x['seviye']}/5", "Bir basamak ancak 19 alanın hepsi geçilirse geçilir. Sınav dönemleri uzman seçerken kullanılmaz; sistem o günlerde gün gün ilerler ve yalnızca öncesini bilir.", ""]
     lines += _table(["Alan", *(f"{b['no']}. {b['ad']}" for b in x["basamaklar"]), "Sonuç"], [
         [t["ad"], *(_ok(b["testler"][i]["gecti"]) for b in x["basamaklar"]), t["deger"]] for i, t in enumerate(x["basamaklar"][0]["testler"])])
@@ -146,6 +157,7 @@ Raporlar yalnızca bu bilgisayarda durur. Claude'a "raporları incele" dediğind
 |---|---|
 | gunluk/ | Her günün kararı, nedeni ve dersleri |
 | COKUS_RAPORU.md | Büyük çöküşlerde sistem ne kadar ayakta kaldı |
+| golge.json | Canlı kıyas: yarışmacıların sonuç belli olmadan yazılan payları ve sonuçları |
 | haftalik/ | Ayrıntılı rapor: sınav, öğrenen botlar, ders defteri, hata defteri, veri karnesi, ekip |
 | gelisim.json | Çıraklar, okullar, katılan ve ayrılan uzmanlar, nesil günlüğü |
 | karne.json | Sonuç belli olmadan yazılan günlük tahminler ve sonuçları (sonradan değiştirilmez) |
@@ -160,10 +172,14 @@ Raporlar yalnızca bu bilgisayarda durur. Claude'a "raporları incele" dediğind
   bulur ve o günlerin ertesinde kanıtlı kazanmış uzmanlara pay verir. Hiçbiri kanıtlı değilse dolarda bekler.
 - **Hata freni**: benzer günlerde sistemin kendi kararları kaybettirdiyse payı küçültür.
 - **Öğrenen botlar**: her okulda 24 bot geçmişi gün gün yaşar. Nasıl öğrendiklerini (ne kadar geriye bakacaklarını, ne kadar cesur
-  olacaklarını) genleri belirler. Zayıf botun yerine 30 günde bir iyilerin çocuğu geçer. Kararın yarısı uzman ekibinden, yarısı okullardan gelir.
+  olacaklarını) genleri belirler. Zayıf botun yerine 30 günde bir iyilerin çocuğu geçer. Kararlara karışmazlar, gölgede yarışırlar.
+- **Gölge yarışı**: öğrenen botlar, trend topluluğu ve üçünün ortalaması her gün payını yazar. Ana kararı yeni günlerde açık farkla geçen söz alır,
+  zarar veren sözünü kaybeder. Trend topluluğu dokuz ayrı pencerede (5 ile 360 gün) zirveye çıkan coini alır, yükselen orta çizginin altına inince satar.
+- **İşlem bandı**: hedef pay yüzde 2 puandan az oynadıysa alım satım yapılmaz, masraf azalır.
 - **Ders defteri**: sistem kendi hatalarından "şu halde payı kıs" gibi dersler çıkarır. Ders ancak öğrenildikten sonraki günlerde de
-  işe yararsa uygulanır, yaramazsa bırakılır.
-- **Çırak**: araştırmada bulunan yeni uzman. Eğitimin iki ayrı döneminde de ekibe katkı vermiş olması gerekir. Parası yoktur;
+  işe yararsa uygulanır, yaramazsa bırakılır. Yalnızca öğrenen botların payını etkiler.
+- **Çırak**: araştırmada bulunan yeni uzman. Eğitimin iki ayrı döneminde de ekibe katkı vermiş,
+  ayarı biraz oynayınca bozulmamış ve kararları yanlış günlere kaydırılmış kopyalarını geçmiş olması gerekir. Parası yoktur;
   doğduğu günden sonraki en az 90 yeni günde de fayda ederse ekibe girer.
 - **Sınav** hiçbir uzmanın seçiminde kullanılmaz; yalnızca sistemin ne kadar iyi olduğunu ölçer.
 

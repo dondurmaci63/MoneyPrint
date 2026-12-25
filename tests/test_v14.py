@@ -486,7 +486,7 @@ def test_lab_process_start_stop_and_ui_state(tmp_path):
     p = LabProcess(str(tmp_path), command=[sys.executable, "-c", code, str(tmp_path)])
     assert p.on and not p.running()
     p.set_on(True)
-    veri.write_json(veri.screen_path(str(tmp_path)), {"surum": 5, "ts": time.time(), "is": {"is": "x"}, "nesil": {"no": 5},
+    veri.write_json(veri.screen_path(str(tmp_path)), {"surum": 6, "ts": time.time(), "is": {"is": "x"}, "nesil": {"no": 5},
                                                          "sinav": {"seviye": 2}, "bugun": {"dolar": 40.0}})
     mini = p.mini()
     assert p.screen()["calisiyor"] and (mini["nesil"], mini["seviye"], mini["dolar"]) == (5, 2, 40.0)
